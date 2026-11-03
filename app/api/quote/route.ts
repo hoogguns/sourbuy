@@ -4,6 +4,7 @@ import { calculateQuote, quoteExpiresAt } from "@/lib/pricing/engine";
 import { isSameOrigin, json, newReference, newSecret, rateLimit, sha256 } from "@/lib/security";
 import { checkEligibility } from "@/lib/territory";
 import { quoteRequestSchema } from "@/lib/validation";
+import { getViewer } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -54,16 +55,17 @@ export async function POST(req: Request) {
     calculatedAt: createdAt.toISOString(),
   };
 
+  const viewer = await getViewer();
   await transaction(async (tx) => {
     const [row] = await tx<{ id: string }[]>`
       insert into app.quotes (quote_number, access_token_hash, rule_set_id, model_id, sku_id, status, inputs, snapshot,
-        standard_offer_cents, dropoff_offer_cents, courier_offer_cents, zip, same_day_eligible, created_at, expires_at)
+        standard_offer_cents, dropoff_offer_cents, courier_offer_cents, zip, same_day_eligible, created_at, expires_at, user_id)
       values (${quoteNumber}, ${sha256(token)}, ${loaded.ruleSetId}, ${device.modelId}, ${device.skuId}, ${status},
         ${tx.json(inputs as never)}, ${tx.json(snapshot as never)},
         ${result.status === "OK" ? result.standardOfferCents : null},
         ${result.status === "OK" ? result.dropoffOfferCents : null},
         ${result.status === "OK" ? result.courierOfferCents : null},
-        ${eligibility.zip}, ${eligibility.sameDayEligible}, ${createdAt}, ${expiresAt})
+        ${eligibility.zip}, ${eligibility.sameDayEligible}, ${createdAt}, ${expiresAt}, ${viewer.userId})
       returning id`;
     for (const code of defects) {
       await tx`insert into app.quote_defects (quote_id, defect_code, follow_ups) values (${row.id}, ${code}, ${tx.json((q.followUps ?? {}) as never)})`;
