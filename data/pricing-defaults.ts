@@ -1,9 +1,9 @@
 /**
- * Initial Sour Buy pricing rules (rule set v1).
+ * Initial Sour Buy pricing rules.
  *
- * These are BUSINESS ASSUMPTIONS chosen by the build team as a starting point —
- * not market facts. Every repair cost is seeded with validated=false so the
- * admin can see which numbers still need real-world confirmation.
+ * These are BUSINESS ASSUMPTIONS chosen as a starting point — not market facts.
+ * Every repair cost is seeded with validated=false so the admin can see which
+ * numbers still need real-world confirmation.
  */
 import type { DefectDef, RuleSetParams, RepairRuleSeed } from "../lib/pricing/types";
 
@@ -61,6 +61,7 @@ export const REPAIR_RULES: RepairRuleSeed[] = [
   { defectCode: "WATER_EXPOSURE", type: "PERCENT", amount: 0.2, minCents: 4000, maxCents: 25000 },
 ];
 
+/** Rule set v1 — cost-plus (retired 2026-11-03, kept for history and tests). */
 export const RULE_SET_V1: RuleSetParams = {
   conditionMultipliers: { EXCELLENT: 1.03, GREAT: 1.0, GOOD: 0.9, FAIR: 0.78 },
   batteryDeductions: {
@@ -90,4 +91,16 @@ export const RULE_SET_V1: RuleSetParams = {
     COURIER: { pct: 0.13, minPct: 0.09, maxPct: 0.17 },
   },
   quoteValidDays: 14,
+};
+
+/**
+ * Rule set v2 — Brandon's market-percent model (2026-11-03):
+ * standard mail-in 20% below market, same-day drop-off 33% below, courier 38% below.
+ * Repairs, battery and carrier-lock deductions still come off each offer.
+ */
+export const RULE_SET_V2: RuleSetParams = {
+  ...RULE_SET_V1,
+  pricingModel: "MARKET_PERCENT",
+  marketPercent: { standard: 0.2, dropoff: 0.33, courier: 0.38 },
+  minProfitCents: 2500,
 };
