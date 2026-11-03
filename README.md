@@ -25,3 +25,5 @@ npm run dev
 | `app/api/*` | Quote, draft autosave, eligibility, challenge, health |
 | `BUILD_STATUS.md` | Honest list of what's done, tested, blocked, or missing |
 | `docs/OPERATIONS.md` | Deploy, approve pricing, backup and restore |
+
+CI runs on every push and pull request (`.github/workflows/ci.yml`).
