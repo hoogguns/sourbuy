@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --color-lime: #c6f36b;
+  --color-lime-deep: #a9dc45;
+  --color-forest: #173b30;
+  --color-forest-2: #22503f;
+  --color-cream: #fafaf5;
+  --color-ink: #17211c;
+  --color-lemon: #fff3bd;
+  --color-sour: #c93b3b;
+  --color-mist: #e8eee4;
+  --color-stone: #5b6660;
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --radius-card: 1.5rem;
+}
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { background: var(--color-cream); color: var(--color-ink); overflow-x: hidden; }
+  :focus-visible { outline: 3px solid var(--color-forest); outline-offset: 3px; border-radius: 0.5rem; }
+  ::selection { background: var(--color-lime); color: var(--color-ink); }
+}
+
+/* Minimum 44px touch targets for every interactive control we style */
+.tap { min-height: 44px; min-width: 44px; }
+
+/* Sticky action bar that respects the iPhone home indicator */
+.safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
+
+/* ───────── Hero crack ───────── */
+.crack path { stroke-dasharray: 1; stroke-dashoffset: 1; }
+.is-cracked .crack path { animation: crack-draw 0.42s cubic-bezier(0.15, 0.85, 0.25, 1) forwards; animation-delay: var(--d, 0ms); }
+.is-instant .crack path { stroke-dashoffset: 0; animation: none; }
+@keyframes crack-draw { to { stroke-dashoffset: 0; } }
+
+.is-cracked .phone-body { animation: impact 0.34s ease-out; transform-origin: 70% 70%; }
+@keyframes impact {
+  0% { transform: translate(0, 0) rotate(0); }
+  25% { transform: translate(-3px, 2px) rotate(-0.7deg); }
+  55% { transform: translate(2px, -1px) rotate(0.35deg); }
+  100% { transform: none; }
+}
+.impact-flash { opacity: 0; }
+.is-cracked .impact-flash { animation: flash 0.55s ease-out; }
+@keyframes flash { 0% { opacity: 0.75; } 100% { opacity: 0; } }
+
+.reveal { opacity: 0; transform: translateY(6px); transition: opacity 0.4s ease 0.35s, transform 0.4s ease 0.35s; }
+.is-cracked .reveal, .is-instant .reveal { opacity: 1; transform: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .is-cracked .crack path { animation: none; stroke-dashoffset: 0; }
+  .is-cracked .phone-body, .is-cracked .impact-flash { animation: none; }
+  .reveal { transition: none; }
+}

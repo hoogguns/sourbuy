@@ -1,0 +1,131 @@
+import "server-only";
+import { db } from "./db";
+import type { Territory } from "./territory";
+import type { Adjustment, DefectDef, PricingContext, RepairRule, ResaleBasis, RuleSetParams } from "./pricing/types";
+
+export interface CatalogModel {
+  slug: string;
+  name: string;
+  generation: string;
+  quotingEnabled: boolean;
+  storage: number[];
+  colors: string[];
+}
+
+/** Public catalog for the wizard: names, storage tiers and colors only. */
+export async function loadCatalog(): Promise<CatalogModel[]> {
+  const sql = db();
+  const rows = await sql<{ slug: string; name: string; generation: string; quoting_enabled: boolean; release_date: Date | null; storage: number[] | null; colors: string[] | null }[]>`
+    select m.slug, m.name, m.generation, m.quoting_enabled, m.release_date,
+      (select array_agg(capacity_gb order by capacity_gb) from app.model_storage where model_id = m.id) storage,
+      (select array_agg(name order by sort) from app.model_colors where model_id = m.id) colors
+    from app.device_models m
+    order by m.release_date desc nulls first, m.name desc`;
+  return rows.map((r) => ({
+    slug: r.slug,
+    name: r.name,
+    generation: r.generation,
+    quotingEnabled: r.quoting_enabled,
+    storage: r.storage ?? [],
+    colors: r.colors ?? [],
+  }));
+}
+
+export async function loadTerritories(): Promise<Territory[]> {
+  const rows = await db()<{ id: string; name: string; enabled: boolean; booking_open: boolean; zips: { zip: string; city: string }[] }[]>`
+    select t.id, t.name, t.enabled, t.booking_open,
+      coalesce((select json_agg(json_build_object('zip', z.zip, 'city', z.city)) from app.territory_zips z where z.territory_id = t.id), '[]') zips
+    from app.territories t`;
+  return rows.map((r) => ({ id: r.id, name: r.name, enabled: r.enabled, bookingOpen: r.booking_open, zips: r.zips }));
+}
+
+export async function getSetting<T>(key: string, fallback: T): Promise<T> {
+  const [row] = await db()<{ value: T }[]>`select value from app.settings where key = ${key}`;
+  return row ? row.value : fallback;
+}
+
+export interface ResolvedDevice {
+  modelId: string;
+  modelName: string;
+  skuId: string | null;
+  skuCode: string | null;
+}
+
+export async function resolveDevice(modelSlug: string, storageGb: number, color: string): Promise<ResolvedDevice | null> {
+  const [m] = await db()<{ id: string; name: string }[]>`select id, name from app.device_models where slug = ${modelSlug}`;
+  if (!m) return null;
+  const [sku] = await db()<{ id: string; code: string }[]>`
+    select k.id, k.code from app.skus k
+    join app.model_storage s on s.id = k.storage_id
+    join app.model_colors c on c.id = k.color_id
+    where k.model_id = ${m.id} and s.capacity_gb = ${storageGb} and c.name = ${color} and k.enabled`;
+  return { modelId: m.id, modelName: m.name, skuId: sku?.id ?? null, skuCode: sku?.code ?? null };
+}
+
+/** Everything the pricing engine needs for one model, read fresh from the database. */
+export async function loadPricingContext(modelId: string, colorName: string): Promise<{ ctx: PricingContext; ruleSetId: string } | null> {
+  const sql = db();
+  const [rs] = await sql<{ id: string; version: number; params: RuleSetParams }[]>`
+    select id, version, params from app.pricing_rule_sets where status = 'PUBLISHED'`;
+  if (!rs) return null;
+
+  const [model] = await sql<{ id: string; name: string; quoting_enabled: boolean }[]>`
+    select id, name, quoting_enabled from app.device_models where id = ${modelId}`;
+
+  const defects = await sql<{ code: string; name: string; region: DefectDef["region"]; kind: DefectDef["kind"]; exclusive_group: string | null; superseded_by: string[]; blocks_auto_quote: boolean }[]>`
+    select code, name, region, kind, exclusive_group, superseded_by, blocks_auto_quote from app.defect_types order by sort`;
+
+  const repair = await sql<{ id: string; defect_code: string; model_id: string | null; adjustment_type: "FIXED" | "PERCENT"; amount: string; min_cents: number | null; max_cents: number | null; validated: boolean }[]>`
+    select id, defect_code, model_id, adjustment_type, amount, min_cents, max_cents, validated
+    from app.repair_cost_rules
+    where rule_set_id = ${rs.id} and (model_id is null or model_id = ${modelId})
+      and effective_from <= now() and (effective_to is null or effective_to > now())`;
+
+  const storages = await sql<{ gb: number; msrp: number | null }[]>`
+    select s.capacity_gb gb, o.amount_cents msrp from app.model_storage s
+    left join lateral (
+      select amount_cents from app.price_observations
+      where storage_id = s.id and price_type = 'LAUNCH_MSRP' order by observed_at desc limit 1
+    ) o on true
+    where s.model_id = ${modelId}`;
+
+  const bases = await sql<{ id: string; amount_cents: number; gb: number | null; status: string; source_name: string | null; observed_at: Date | null }[]>`
+    select b.id, b.amount_cents, s.capacity_gb gb, b.status, o.source_name, o.observed_at
+    from app.resale_basis b
+    left join app.model_storage s on s.id = b.storage_id
+    left join app.price_observations o on o.id = b.derived_from
+    where b.model_id = ${modelId} and b.status <> 'RETIRED'`;
+
+  const [color] = await sql<{ adjustment_type: "FIXED" | "PERCENT"; amount: string; min_cents: number | null; max_cents: number | null }[]>`
+    select adjustment_type, amount, min_cents, max_cents from app.pricing_modifiers
+    where rule_set_id = ${rs.id} and kind = 'COLOR' and key = ${colorName}
+      and (model_id is null or model_id = ${modelId}) and sku_id is null
+      and effective_from <= now() and (effective_to is null or effective_to > now())
+    order by model_id nulls last limit 1`;
+
+  const requireApproved = await getSetting<boolean>("require_approved_resale_basis", true);
+
+  const ctx: PricingContext = {
+    ruleSetVersion: rs.version,
+    params: rs.params,
+    defects: defects.map((d) => ({
+      code: d.code, name: d.name, region: d.region, kind: d.kind,
+      exclusiveGroup: d.exclusive_group, supersededBy: d.superseded_by, blocksAutoQuote: d.blocks_auto_quote,
+    })),
+    repairRules: repair.map<RepairRule>((r) => ({
+      id: r.id, defectCode: r.defect_code, modelId: r.model_id, type: r.adjustment_type, amount: Number(r.amount),
+      minCents: r.min_cents ?? undefined, maxCents: r.max_cents ?? undefined, validated: r.validated,
+    })),
+    model: { id: model.id, name: model.name, quotingEnabled: model.quoting_enabled },
+    storages: storages.map((s) => ({ gb: s.gb, launchMsrpCents: s.msrp })),
+    resaleBases: bases.map<ResaleBasis>((b) => ({
+      id: b.id, amountCents: b.amount_cents, storageGb: b.gb, approved: b.status === "APPROVED",
+      sourceLabel: b.source_name ? `${b.source_name} market data, ${b.observed_at?.toISOString().slice(0, 10)}` : "Admin-set value",
+    })),
+    colorAdjustment: color
+      ? ({ type: color.adjustment_type, amount: Number(color.amount), minCents: color.min_cents ?? undefined, maxCents: color.max_cents ?? undefined } satisfies Adjustment)
+      : null,
+    requireApprovedBasis: requireApproved,
+  };
+  return { ctx, ruleSetId: rs.id };
+}

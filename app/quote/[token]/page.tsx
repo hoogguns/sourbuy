@@ -1,0 +1,136 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { db } from "@/lib/db";
+import { sha256 } from "@/lib/security";
+import type { PricingResult } from "@/lib/pricing/types";
+import { CopyLink } from "@/components/CopyLink";
+
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Your offer", robots: { index: false, follow: false } };
+
+const usd = (c: number) => `$${Math.round(c / 100).toLocaleString("en-US")}`;
+const gb = (n: number) => (n >= 1024 ? `${n / 1024}TB` : `${n}GB`);
+
+interface QuoteRow {
+  quote_number: string;
+  status: string;
+  inputs: { model: string; storageGb: number; color: string; condition: string; battery: string; lockStatus: string; defects: string[] };
+  snapshot: { result: PricingResult; eligibility: { city: string; area: string; bookingOpen: boolean } | null };
+  standard_offer_cents: number | null;
+  dropoff_offer_cents: number | null;
+  courier_offer_cents: number | null;
+  created_at: Date;
+  expires_at: Date;
+}
+
+export default async function QuotePage({ params }: { params: Promise<{ token: string }> }) {
+  const { token } = await params;
+  if (!/^[A-Za-z0-9_-]{30,80}$/.test(token)) notFound();
+  const [q] = await db()<QuoteRow[]>`
+    select quote_number, status, inputs, snapshot, standard_offer_cents, dropoff_offer_cents, courier_offer_cents, created_at, expires_at
+    from app.quotes where access_token_hash = ${sha256(token)}`;
+  if (!q) notFound();
+
+  const r = q.snapshot.result;
+  const expired = new Date(q.expires_at).getTime() <= Date.now();
+  const elig = q.snapshot.eligibility;
+  const spec = `${q.inputs.model} · ${gb(q.inputs.storageGb)} · ${q.inputs.color}`;
+  const sameDay: { label: string; cents: number; pct: number; how: string }[] =
+    r.status === "OK" && r.dropoffOfferCents !== null && r.courierOfferCents !== null && r.dropoffPct !== null && r.courierPct !== null
+      ? [
+          { label: "Same-day drop-off", cents: r.dropoffOfferCents, pct: r.dropoffPct, how: "Meet at an approved spot; inspection, then payout." },
+          { label: "Same-day courier", cents: r.courierOfferCents, pct: r.courierPct, how: "We come to you; inspection on the spot, then payout." },
+        ]
+      : [];
+
+  return (
+    <div className="mx-auto max-w-2xl px-4 py-8">
+      <p className="text-sm font-semibold text-stone">Quote {q.quote_number}</p>
+      <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-forest sm:text-4xl">{spec}</h1>
+      {expired && <p className="mt-4 rounded-xl bg-sour/10 p-3 font-semibold text-sour">This quote expired on {new Date(q.expires_at).toLocaleDateString("en-US")}. Start a new one for today&rsquo;s price.</p>}
+
+      {r.status === "OK" ? (
+        <>
+          <div className="mt-6 space-y-3">
+            <div className="rounded-[var(--radius-card)] bg-forest p-6 text-cream">
+              <p className="text-sm font-bold uppercase tracking-wide text-lime">Standard mail-in</p>
+              <p className="mt-1 text-5xl font-extrabold">{usd(r.standardOfferCents)}</p>
+              <p className="mt-2 text-sm text-cream/80">Comparing us with another buyer? Use this number. That&rsquo;s the apples-to-apples price.</p>
+            </div>
+            {sameDay.length > 0 && elig && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {sameDay.map((o) => (
+                  <div key={o.label} className="rounded-[var(--radius-card)] border-2 border-forest/15 bg-white p-5">
+                    <p className="text-sm font-bold uppercase tracking-wide text-stone">{o.label}</p>
+                    <p className="mt-1 text-3xl font-extrabold text-forest">{usd(o.cents)}</p>
+                    <p className="mt-1 text-sm text-ink/70">
+                      {usd(r.standardOfferCents - o.cents)} less than mail-in ({Math.round(o.pct * 100)}% for same-day handling)
+                    </p>
+                    <p className="mt-2 text-sm text-ink/70">{o.how}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+            {elig && (
+              <p className="text-sm text-stone">
+                Same-day around {elig.city}: {elig.bookingOpen ? "pick a time when you accept." : "we're not booking appointments yet — we'll confirm a real time with you before you commit."} Payout happens only after the
+                in-person inspection and once our payment provider confirms it.
+              </p>
+            )}
+          </div>
+
+          <section className="mt-8" aria-labelledby="why">
+            <h2 id="why" className="text-xl font-extrabold text-forest">Why this number</h2>
+            <dl className="mt-3 divide-y divide-forest/10 rounded-2xl border border-forest/10 bg-white text-sm">
+              {r.lines.map((l) => (
+                <div key={l.code} className="flex items-start justify-between gap-4 p-3">
+                  <dt>
+                    <span className="font-semibold">{l.label}</span>
+                    {l.detail && <span className="block text-xs text-stone">{l.detail}</span>}
+                  </dt>
+                  <dd className={`font-bold tabular-nums ${l.cents < 0 ? "text-sour" : "text-forest"}`}>{l.cents < 0 ? `−${usd(-l.cents)}` : usd(l.cents)}</dd>
+                </div>
+              ))}
+              <div className="flex justify-between p-3 font-extrabold"><dt>Standard offer (rounded down to whole dollars)</dt><dd>{usd(r.standardOfferCents)}</dd></div>
+            </dl>
+            {r.suppressedDefects.length > 0 && (
+              <p className="mt-2 text-sm text-stone">Not charged twice: {r.suppressedDefects.map((s) => s.reason.toLowerCase()).join("; ")}.</p>
+            )}
+            {r.warnings.length > 0 && (
+              <ul className="mt-3 space-y-1 text-sm text-ink/80">{r.warnings.map((w) => <li key={w}>• {w}</li>)}</ul>
+            )}
+          </section>
+        </>
+      ) : (
+        <div className="mt-6 rounded-[var(--radius-card)] bg-lemon p-6">
+          <p className="text-xl font-extrabold text-forest">{r.status === "MANUAL_REVIEW" ? "This one needs a human." : "We can't make an offer on this one."}</p>
+          <p className="mt-2 text-ink/80">{r.reason}</p>
+          <p className="mt-2 text-ink/80">We&rsquo;d rather tell you that than show you a made-up number.</p>
+          <Link href={`/contact?ref=${q.quote_number}`} className="tap mt-4 inline-flex items-center rounded-full bg-forest px-5 font-bold text-lime">Ask for a manual quote</Link>
+        </div>
+      )}
+
+      <p className="mt-6 text-sm text-stone">
+        Issued {new Date(q.created_at).toLocaleString("en-US", { timeZone: "America/Denver" })} · valid until {new Date(q.expires_at).toLocaleDateString("en-US", { timeZone: "America/Denver" })} · final price confirmed at inspection.
+      </p>
+
+      <div className="mt-8 grid gap-3">
+        <div className="rounded-2xl border-2 border-dashed border-forest/30 p-4 text-sm text-ink/80">
+          <span className="font-bold text-forest">Accepting online opens soon.</span> Want it gone now? <Link className="font-bold underline" href={`/contact?ref=${q.quote_number}`}>Send us your quote number</Link> and we&rsquo;ll walk you through it personally.
+        </div>
+        <Link href="/sell" className="tap inline-flex items-center justify-center rounded-full border-2 border-forest px-5 font-bold text-forest">Change device details</Link>
+        <CopyLink />
+        {r.status === "OK" && !expired && (
+          <Link href={`/challenge/${token}`} className="tap inline-flex items-center justify-center rounded-full bg-lemon px-5 py-3 text-center font-bold text-forest">
+            I think you&rsquo;re trying to rip me off. The other guys offered more.
+          </Link>
+        )}
+        <div className="flex flex-wrap justify-center gap-4 text-sm">
+          <Link href={`/contact?ref=${q.quote_number}`} className="tap inline-flex items-center font-semibold text-forest underline">Ask a question</Link>
+          <Link href="/condition-guide" className="tap inline-flex items-center font-semibold text-forest underline">Condition policy</Link>
+        </div>
+      </div>
+    </div>
+  );
+}
