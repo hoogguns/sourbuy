@@ -1,5 +1,5 @@
 import "server-only";
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
 import { SUPABASE_KEY, SUPABASE_URL } from "./env";
 
@@ -12,7 +12,8 @@ export async function supabaseServer() {
   return createServerClient(SUPABASE_URL, SUPABASE_KEY, {
     cookies: {
       getAll: () => store.getAll(),
-      setAll: (list) => {
+      // Typed explicitly: createServerClient is overloaded, so TS can't infer this parameter on its own.
+      setAll: (list: { name: string; value: string; options: CookieOptions }[]) => {
         try {
           for (const { name, value, options } of list) store.set(name, value, options);
         } catch {
