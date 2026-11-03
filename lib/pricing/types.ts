@@ -56,6 +56,13 @@ export interface RuleSetParams {
   minOfferCents: number;
   fulfillment: Record<"DROPOFF" | "COURIER", { pct: number; minPct: number; maxPct: number }>;
   quoteValidDays: number;
+  /**
+   * COST_PLUS (v1): resale − fees − shipping − reserves − margin, then same-day % off the standard offer.
+   * MARKET_PERCENT (v2): each method is a fixed % below market value, then repairs/battery/lock come off.
+   */
+  pricingModel?: "COST_PLUS" | "MARKET_PERCENT";
+  /** fraction BELOW market value for each method, e.g. { standard: 0.2, dropoff: 0.33, courier: 0.38 } */
+  marketPercent?: { standard: number; dropoff: number; courier: number };
 }
 
 export interface ResaleBasis {

@@ -1,12 +1,9 @@
 /**
  * Sour Buy pricing engine — pure, deterministic, server-only by convention.
  *
- *   expected resale proceeds
- *   − expected repairs − battery − carrier lock
- *   − resale fees − shipping/handling − returns reserve − risk reserve
- *   − target contribution margin (never below the profit floor)
- *   = standard mail-in offer
- *   then same-day fulfillment reductions are applied on top.
+ * Two configurable models (rule set params.pricingModel):
+ *  COST_PLUS       resale − repairs − fees − shipping − reserves − margin, then same-day % off
+ *  MARKET_PERCENT  each method a fixed % below market value, then repairs/battery/lock come off
  *
  * All money is integer cents. Offers round DOWN to whole dollars.
  */
@@ -110,7 +107,7 @@ export function calculateQuote(input: QuoteInput, ctx: PricingContext): PricingR
   if (blocking.length)
     return stop("MANUAL_REVIEW", "NEEDS_HUMAN_DIAGNOSIS", `A person needs to look at this one (${blocking.map((d) => d.name).join(", ")}).`);
 
-  // ---- 1. expected resale proceeds
+  // ---- 1. expected resale proceeds (market value)
   const usable = ctx.resaleBases.filter((b) => b.approved || !ctx.requireApprovedBasis);
   const exact = usable.find((b) => b.storageGb === input.storageGb);
   const modelLevel = usable.find((b) => b.storageGb === null);
@@ -172,7 +169,46 @@ export function calculateQuote(input: QuoteInput, ctx: PricingContext): PricingR
   const lock = applyAdjustment(p.carrierLock[input.lockStatus], expectedResale);
   if (lock) lines.push({ code: "CARRIER_LOCK", label: input.lockStatus === "LOCKED" ? "Carrier-locked" : "Lock status unconfirmed", cents: -lock });
 
-  // ---- 4. cost of doing business
+  const deductions = -lines.filter((l) => l.code.startsWith("REPAIR:") || l.code === "BATTERY" || l.code === "CARRIER_LOCK").reduce((s, l) => s + l.cents, 0);
+
+  const finish = (standard: number, dropoff: number | null, courier: number | null, dPct: number | null, cPct: number | null): PricingResult => {
+    if (standard < p.minOfferCents)
+      return stop("NO_OFFER", "BELOW_MINIMUM", "After repairs, this phone is worth less than we can responsibly pay for it. We can still recycle it for free.");
+    if (input.financing === "FINANCED") warnings.push("The phone must be fully paid off before we can complete the purchase.");
+    if (input.financing === "UNKNOWN") warnings.push("We'll confirm the phone is paid off before payout.");
+    if (input.lockStatus === "UNKNOWN") warnings.push("We'll confirm carrier-lock status at inspection.");
+    if (applied.some((c) => !pickRepairRule(ctx.repairRules, c, input.modelId)?.validated))
+      warnings.push("Includes estimated repair costs that are confirmed at inspection.");
+    // A same-day option that falls below the minimum simply isn't offered.
+    if (dropoff !== null && dropoff < p.minOfferCents) dropoff = dPct = null;
+    if (courier !== null && courier < p.minOfferCents) courier = cPct = null;
+    if (courier !== null && dropoff !== null && courier > dropoff) {
+      courier = dropoff;
+      warnings.push("Courier reduction configured below drop-off; courier capped at drop-off price.");
+    }
+    return {
+      status: "OK", ruleSetVersion: v, expectedResaleCents: expectedResale, standardOfferCents: standard,
+      dropoffOfferCents: dropoff, courierOfferCents: courier, dropoffPct: dPct, courierPct: cPct,
+      lines, appliedDefects: applied, suppressedDefects: suppressed, warnings,
+    };
+  };
+  const pctOfStandard = (standard: number, x: number) => (standard > 0 ? Math.round(((standard - x) / standard) * 10000) / 10000 : 0);
+
+  // ---- 4a. MARKET_PERCENT: each method sits a fixed % below market value
+  if (p.pricingModel === "MARKET_PERCENT" && p.marketPercent) {
+    const mp = p.marketPercent;
+    // Margin is the larger of the configured % and the profit floor.
+    const marginAt = (pct: number) => Math.max(Math.round(expectedResale * pct), p.minProfitCents);
+    const m = marginAt(mp.standard);
+    lines.push({ code: "MARGIN", label: `Our margin (${Math.round(mp.standard * 100)}% of market value)`, cents: -m, detail: m > Math.round(expectedResale * mp.standard) ? "Minimum margin applies" : undefined });
+    const standardOffer = floorDollars(expectedResale - m - deductions);
+    if (!input.sameDayEligible) return finish(standardOffer, null, null, null, null);
+    const dropoff = floorDollars(expectedResale - marginAt(mp.dropoff) - deductions);
+    const courier = floorDollars(expectedResale - marginAt(mp.courier) - deductions);
+    return finish(standardOffer, dropoff, courier, pctOfStandard(standardOffer, dropoff), pctOfStandard(standardOffer, courier));
+  }
+
+  // ---- 4b. COST_PLUS: cost of doing business, then same-day % off the standard offer
   const fees = Math.round(expectedResale * p.resaleFeePct);
   const returns = Math.round(expectedResale * p.returnsReservePct);
   const risk = Math.round(expectedResale * p.riskReservePct);
@@ -182,49 +218,12 @@ export function calculateQuote(input: QuoteInput, ctx: PricingContext): PricingR
   lines.push({ code: "RETURNS_RESERVE", label: "Warranty and returns reserve", cents: -returns });
   lines.push({ code: "RISK_RESERVE", label: "Risk reserve", cents: -risk });
   lines.push({ code: "MARGIN", label: "Our margin", cents: -margin });
-
-  const raw = lines.reduce((sum, l) => sum + l.cents, 0);
-  const standard = floorDollars(raw);
-  if (standard < p.minOfferCents)
-    return stop("NO_OFFER", "BELOW_MINIMUM", "After repairs, this phone is worth less than we can responsibly pay for it. We can still recycle it for free.");
-
-  if (input.financing === "FINANCED") warnings.push("The phone must be fully paid off before we can complete the purchase.");
-  if (input.financing === "UNKNOWN") warnings.push("We'll confirm the phone is paid off before payout.");
-  if (input.lockStatus === "UNKNOWN") warnings.push("We'll confirm carrier-lock status at inspection.");
-  if (applied.some((c) => !pickRepairRule(ctx.repairRules, c, input.modelId)?.validated))
-    warnings.push("Includes estimated repair costs that are confirmed at inspection.");
-
-  // ---- 5. same-day fulfillment (applied after the standard offer)
-  let dropoff: number | null = null;
-  let courier: number | null = null;
-  let dPct: number | null = null;
-  let cPct: number | null = null;
-  if (input.sameDayEligible) {
-    const clamp = (f: { pct: number; minPct: number; maxPct: number }) => Math.min(f.maxPct, Math.max(f.minPct, f.pct));
-    dPct = clamp(p.fulfillment.DROPOFF);
-    cPct = clamp(p.fulfillment.COURIER);
-    dropoff = floorDollars(Math.round(standard * (1 - dPct)));
-    courier = floorDollars(Math.round(standard * (1 - cPct)));
-    if (courier > dropoff) {
-      courier = dropoff;
-      warnings.push("Courier reduction configured below drop-off; courier capped at drop-off price.");
-    }
-  }
-
-  return {
-    status: "OK",
-    ruleSetVersion: v,
-    expectedResaleCents: expectedResale,
-    standardOfferCents: standard,
-    dropoffOfferCents: dropoff,
-    courierOfferCents: courier,
-    dropoffPct: dPct,
-    courierPct: cPct,
-    lines,
-    appliedDefects: applied,
-    suppressedDefects: suppressed,
-    warnings,
-  };
+  const standard = floorDollars(lines.reduce((sum, l) => sum + l.cents, 0));
+  if (!input.sameDayEligible) return finish(standard, null, null, null, null);
+  const clamp = (f: { pct: number; minPct: number; maxPct: number }) => Math.min(f.maxPct, Math.max(f.minPct, f.pct));
+  const dPct = clamp(p.fulfillment.DROPOFF);
+  const cPct = clamp(p.fulfillment.COURIER);
+  return finish(standard, floorDollars(Math.round(standard * (1 - dPct))), floorDollars(Math.round(standard * (1 - cPct))), dPct, cPct);
 }
 
 export function quoteExpiresAt(createdAt: Date, validDays: number): Date {
