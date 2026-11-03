@@ -18,8 +18,9 @@ export async function middleware(request: NextRequest) {
     return NextResponse.rewrite(new URL("/__not-found", request.url));
   }
   if (secret.length >= 12 && (pathname === `/${secret}` || pathname.startsWith(`/${secret}/`))) {
-    rewrite = request.nextUrl.clone();
-    rewrite.pathname = "/store-internal" + pathname.slice(secret.length + 1);
+    const target = request.nextUrl.clone();
+    target.pathname = "/store-internal" + pathname.slice(secret.length + 1);
+    rewrite = target;
     isStore = true;
   }
 

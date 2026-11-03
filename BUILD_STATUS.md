@@ -1,6 +1,6 @@
 # BUILD_STATUS — Sour Buy
 
-_Last updated: 2026-11-03 · Iteration 1 (foundation)_
+_Last updated: 2026-11-03 · Iteration 2 (pricing v2, accounts, admin, hidden store, telemetry)_
 
 Legend: ✅ Implemented and tested · 🟡 Implemented but not tested · 🔑 Blocked by credentials · 🔎 Blocked by missing research · ⬜ Not implemented
 
@@ -8,136 +8,53 @@ Legend: ✅ Implemented and tested · 🟡 Implemented but not tested · 🔑 Bl
 
 ## Verified so far
 
-- **28/28 unit tests pass** (`npm test`): pricing engine, catalog integrity, ZIP validation, territory eligibility.
-- **Database live in Supabase** (`sourbuy`, us-west-1): schema applied, seed applied, counts verified — 34 models, 110 storage tiers, 140 colors, 443 SKUs (matches the TypeScript count exactly), 110 launch-MSRP observations (6 stored as UNKNOWN), 6 carrier-promo observations, 29 Swappa resale observations, 148 research-queue items.
-- **Database guardrails verified by deliberately bad writes** (all rejected): editing a published rule set, a SKU mixing two models, a 300 GB storage tier, publishing an unverified meet-point address.
-- **Not yet verified:** the Next.js app has never been compiled. The build workspace had no npm registry access, and CI needs a workflow file added by hand (see docs/OPERATIONS.md → CI).
+- **46/46 unit tests pass** (`npm test`). They cover the pricing engine (v1 cost-plus and v2 market-percent), $X9 retail rounding, CSV parsing, the admin pricing form, the spreadsheet import preview, model search, open-redirect protection, telemetry redaction/consent, catalog integrity and territories.
+- **Database (Supabase `sourbuy`)**: migrations 0001–0003 applied.
+  - Catalog: 34 models and 475 SKUs.
+  - Rule set v2 is published (mail-in −20%, drop-off −33%, courier −38% of market) and v1 is retired.
+  - Market values: 98 per-storage Swappa market values are waiting for the spot-check, and 94 retail list prices are seeded (Swappa rounded to the nearest $X9). SQL `round_to_x9` matches the TypeScript version.
+- **The Next.js app's first full compile runs in CI on PR #2.** This workspace can't install npm packages, so CI is the first real `tsc` + `next build`.
 
-## §1 Architecture & persistence
+## Iteration 2 — what changed
 | Requirement | Status | Notes |
 |---|---|---|
-| Next.js + TypeScript + App Router + Tailwind | 🟡 | Written and syntax-checked; not yet compiled. |
-| PostgreSQL with real persistence | ✅ | Supabase Postgres, private `app` schema. |
-| Prisma ORM | ⬜ (deviation) | SQL migrations + `postgres` driver instead; see docs/OPERATIONS.md. |
-| Firebase Auth / Realtime | ⬜ (deviation) | Replaced by Supabase Auth + Realtime; iteration 2. |
-| Secure object storage for photos | ⬜ | `app.photos` table ready; bucket + upload API in iteration 2. |
-| Zod validation, strict TS | 🟡 | All API inputs validated with Zod; `strict: true`. |
-| Migrations, seed, env template, deploy, backup/restore docs | ✅ / 🟡 | Migration + seed verified in DB; docs written. |
-| Background jobs | ⬜ | Retention/refresh jobs planned. |
+| Buyback offers derived from Swappa, not copied | ✅ | Each method sits a fixed % below market value. Repairs, battery and carrier-lock deductions still come off. There's also a $25 minimum margin and a $5 minimum offer. |
+| Spot-check, then publish all prices | 🟡 | `/admin/pricing/spot-check` shows 8 sample prices, then either "All good — publish" or "review all". Anomalous tiers and model-wide guesses never bulk-publish. |
+| Unpriced items hidden from customers | 🟡 | The wizard and search list only models/storage sizes with an approved market value. The store lists only phones with a price. |
+| Admin edits offer %s, condition, battery, lock, repair costs without code | 🟡 | Draft → preview (live vs draft) → publish. Published versions stay immutable. |
+| Retail store at Swappa ×$X9 | 🟡 | List prices can be refreshed from the market. Hand-set prices are protected unless "include hand-set prices" is ticked. |
+| Retail store hidden | 🟡 | Reachable only via the secret `RETAIL_PATH`. A direct `/store-internal` hit gets a 404. Responses send `X-Robots-Tag: noindex` plus meta robots. The store isn't in robots.txt or the sitemap, and no link points to it. |
+| Cart + checkout, payments off | 🟡 | Every order is a `TEST_NO_PAYMENT` order: no charge, and the phones stay available. The DB forbids marking a test order paid. |
+| Change prices one by one or in bulk via spreadsheet | 🟡 | Download the current sheet, edit it, upload, preview every change, then apply. Covers store list prices, per-phone overrides and buyback market values. Every change is recorded in history. |
+| Inventory tracking | 🟡 | One row per phone: status flow, cost, repair cost, margin, location, and IMEI stored as a keyed hash plus the last 4 digits. |
+| Order search & updates | 🟡 | Buyback orders (created from a quote) and store orders. "Paid" can't be set by hand. |
+| Customer accounts (email magic link) | 🟡 | `/login`, `/account` (my quotes, my orders), "save this quote". |
+| Admin-mode toggle, Brandon only | 🟡 | Requires an allow-listed UID in `app.admin_users` plus a TOTP code each session. Non-admins get 404 on `/admin`. |
+| Live visitors, visit history, pages visited | 🟡 | Consent banner (Accept / Reject / Customize) and a 15 s heartbeat. Paths are stored with secret tokens redacted. No fingerprinting, keystrokes or replays. |
+| Admin-initiated chat bubble | 🟡 | Only to live visitors who opted in. Floats gently, pauses on hover, honours reduced motion. Dismissing it pops the bubble, and the visitor can reply. Not draggable yet. |
+| Red pulsing alerts for challenges / replies | 🟡 | In the header and admin nav, polled every 20 s (not websockets). Respects reduced motion. |
+| Customer tracking page for buyback orders | 🟡 | `/track/<secret>`. "Paid" is shown only after the payout provider confirms. |
+| Predictive model search ("iPhone 16 p") | ✅ / 🟡 | Matching is unit-tested. Storage chips jump straight to the color step, and the ZIP is asked at the end. |
+| Settings editor, catalog toggles, research queue, audit log | 🟡 | All in admin. |
 
-## §2 Brand
-| Requirement | Status | Notes |
-|---|---|---|
-| Original logo, icon, horizontal, stacked, white/dark variants | 🟡 | Generated into `public/brand/` at build. Wordmark text uses a font fallback in standalone SVGs (not outlined to paths). |
-| Favicons 16/32/48, ICO, 180 Apple, 192/512, maskable 512, OG 1200×630, social 1080 | ✅ | Generated from one SVG master by `scripts/gen-icons.ts`; rendered and visually checked. Regenerated on every `npm run build`. |
-| Web manifest + theme colors | 🟡 | `app/manifest.ts`. |
-| Photographic assets | ⬜ | None used; hero phone is original SVG. |
-
-## §3 Homepage & hero
-| Requirement | Status | Notes |
-|---|---|---|
-| Hero copy, CTAs, sections (how it works, cracked glass, fulfillment, challenge, grading, trust, FAQ, owner, final CTA) | 🟡 | `app/page.tsx`. No fabricated reviews or totals. |
-| Crack animation (once, 5 s or scroll, glass-only, reduced motion, no overflow) | 🟡 | `components/HeroPhone.tsx`. Needs on-device check. |
-
-## §4 Catalog
-| Requirement | Status | Notes |
-|---|---|---|
-| Every iPhone 11 → 18 incl. SE, e, Air, Duo | ✅ | 34 models (matches Swappa's list, read 2026-11-03). No base iPhone 18 / 18 Air — not released. |
-| Canonical SKU per real storage × color | ✅ | 443 SKUs. iPhone 18 Pro / Pro Max have **0 SKUs** until colors are verified. |
-| Eight separate price concepts | ✅ | `price_observations.price_type` (DB-constrained). |
-| Source, timestamp, currency, condition, verification on every price | ✅ | DB check: null amount only allowed when UNKNOWN. |
-| Facts verified against Apple | 🔎 | Only iPhone Duo storage/colors are Apple-verified (Apple Newsroom MY). 11–17 lineup is NEEDS_REVIEW (team knowledge); 17e/18 Pro from secondary sources. All queued in `app.research_queue`. |
-| 18 Pro / Pro Max colors, 512 GB–2 TB prices, release dates | 🔎 | Marked UNKNOWN. |
-| Current Apple retail / discontinued status for 16, 17 lines | 🔎 | Queued. |
-| Admin refresh / override controls | ⬜ | Iteration 2 (admin). |
-
-## §5–6 Pricing engine & cracked-glass difference
-| Requirement | Status | Notes |
-|---|---|---|
-| Server-side engine: resale − repairs − fees − shipping − reserves − margin | ✅ | `lib/pricing/engine.ts`, 21 tests. |
-| Condition, storage, color, carrier lock, financing, battery buckets | ✅ | Battery buckets: <85, 85–89, 90–93, 94–95, 96–99, 100, unknown (spec's "94–95 / 95–99" overlap resolved). |
-| Independent per-defect deductions; multiple defects | ✅ | |
-| No double deductions | ✅ | Exclusive groups + superseded-by rules; tested. |
-| Cracked glass/display OK priced as glass repair | ✅ | Tested against dead-display pricing. |
-| Model-specific repair overrides | ✅ | Tested. |
-| Profit floor, never negative, minimum offer | ✅ | |
-| Versioned, immutable rule sets & quotes | ✅ | DB triggers verified. |
-| Fixed/percent/min/max adjustments | ✅ | |
-| Repair costs validated against real repairs | 🔎 | All 20 seeded rules are `validated=false` business assumptions. |
-| Resale values approved for live offers | 🔎 | 29 Swappa-derived bases are PENDING_REVIEW → quotes route to "needs a human" until approved (SQL in docs/OPERATIONS.md). |
-| Cracked-glass policy SEO page | 🟡 | `/how-we-price-damage`. |
-
-## §7–9 Wizard, damage assessment, honesty promise
-| Requirement | Status | Notes |
-|---|---|---|
-| One question per screen, progress, big targets, back without losing answers | 🟡 | `components/Wizard.tsx`. |
-| Server-side expiring draft autosave via random cookie | 🟡 | `/api/draft`, 7-day expiry, token stored hashed. |
-| Branching (unlocked skips lock step; damage step only when needed; non-phone → manual) | 🟡 | |
-| Numeric keyboard for ZIP; no IMEI for a quote | 🟡 | IMEI not requested anywhere yet. |
-| "Great shape… except one little thing" + multi-defect checklist + crack follow-ups + "Not sure" | 🟡 | |
-| Interactive phone diagram, defect illustrations, guided photo capture | ⬜ | Iteration 2. |
-| Condition guide + honesty copy | 🟡 | `/condition-guide`. |
-
-## §10–11 Same-day Utah & quote results
-| Requirement | Status | Notes |
-|---|---|---|
-| ZIP-list eligibility (not distance) | ✅ | 70 ZIPs across 5 territories; tested. ZIP list itself 🔎 needs USPS confirmation. |
-| Drop-off 7–12 %, courier 9–17 %, configurable, drop-off ≥ courier | ✅ | Clamped and tested. |
-| Meet points unpublished until verified | ✅ | DB constraint verified. |
-| No appointments advertised until bookings open | 🟡 | `booking_open=false`; UI says a time is confirmed first. |
-| Schedules, capacity, blackout dates | 🟡 | Tables only; no admin UI. |
-| Courier workflow + inspection app | ⬜ | `app.courier_jobs` table ready. |
-| Results: mail-in first, same-day alongside, $ and % difference, breakdown, expiry, quote number | 🟡 | `/quote/[token]`. |
-| Results reachable only by unguessable link | 🟡 | 256-bit token, stored as SHA-256. |
-| Accept offer | ⬜ | Shows an honest "opens soon" path to contact. |
-
-## §12, 14 Price challenge & notifications
-| Requirement | Status | Notes |
-|---|---|---|
-| Humorous link, prefilled quote, minimal fields, comparability questions | 🟡 | `/challenge/[token]`. |
-| Ticket + persistent record + urgent admin notification row in one transaction | 🟡 | Preview excludes contact details. |
-| Screenshot evidence upload | ⬜ | Needs storage bucket. |
-| Real-time red animated admin alert, acknowledge, email alert | ⬜ / 🔑 | Admin UI iteration 2; email needs a provider key. |
-
-## §13, 16–20 Admin, telemetry, messaging, transactions
+## Still open (unchanged from iteration 1 unless noted)
 | Requirement | Status |
 |---|---|
-| Admin auth (allow-listed UID, MFA) and dashboard | ⬜ (tables ready) |
-| Consent banner, telemetry, live/historical visitors | ⬜ (tables ready) |
-| Admin-to-visitor floating message | ⬜ (table ready) |
-| Customer contact collection with stated purpose + 90-day retention | 🟡 (challenge flow) |
-| Transactions, tracking links, payouts with duplicate protection | ⬜ (DB enforces one payout per transaction and idempotency keys) |
-| Admin pricing control panel | ⬜ |
-
-## §21–25 Copy, owner promise, footer, a11y, SEO
-| Requirement | Status | Notes |
-|---|---|---|
-| Brand voice, no unsupported superlatives | 🟡 | |
-| Owner's promise section | 🟡 | |
-| Footer exact phrase, dynamic ©, all 11 links resolve | 🟡 | |
-| Mobile-first, 44 px targets, focus, reduced motion, safe areas | 🟡 | Needs device-width testing (320–1440 px). |
-| Sitemap, robots, canonicals, OG, FAQ structured data | 🟡 | |
-| 13 SEO landing pages (cities, broken iPhone value, battery…) | ⬜ | 1 of 13 done (`/how-we-price-damage`). |
-
-## §26 Security
-| Requirement | Status |
-|---|---|
-| Security headers (HSTS, CSP, frame-deny, nosniff, referrer, permissions) | 🟡 |
-| Strict input validation, same-origin (CSRF) check on writes | 🟡 |
-| Postgres-backed rate limiting (hashed IPs) | 🟡 |
-| Private schema + RLS + revoked grants | ✅ |
-| Duplicate payout protection (unique transaction, idempotency, confirmation required) | ✅ (DB constraints) |
-| Admin MFA, webhook signatures, upload validation, retention jobs | ⬜ |
-
-## §27 Tests
-| Requirement | Status |
-|---|---|
-| SKU validity, invalid combos, pricing, multi-defect, battery, fulfillment, profit floor, expiry, territory, ZIP | ✅ |
-| Challenge submission, admin auth, consent, presence, messaging, quote privacy, duplicate payment, E2E on mobile viewports | ⬜ |
+| Interactive phone diagram, defect illustrations, guided photo upload | ⬜ |
+| Courier scheduling + inspection app | ⬜ (tables ready) |
+| Customer self-serve "accept offer" (today: admin creates the order from the quote) | ⬜ |
+| Email notifications (challenge replies, magic links at volume) | 🔑 needs SMTP / Resend |
+| 12 remaining SEO landing pages | ⬜ |
+| Supabase Realtime for alerts/chat (polling today) | ⬜ |
+| E2E tests on mobile viewports | ⬜ |
+| Repair costs validated against real repairs | 🔎 all 20 rules are estimates |
+| iPhone 11–17 facts confirmed against Apple | 🔎 research queue in admin |
 
 ## Deployment blockers
-1. 🔑 **Database password** for `DATABASE_URL` (Supabase dashboard → Database → reset password) — needed by Render.
-2. 🔑 **Public contact email** for `/contact`.
-3. 🔑 **CI workflow** must be added by hand once (connector can't write `.github/workflows`).
-4. 🔑 Payout provider and email provider (later iterations).
-5. 🔎 Approve resale bases before quotes show real offers.
+1. 🔑 `DATABASE_URL` (Supabase DB password) on Render.
+2. 🔑 Supabase Auth → URL configuration: Site URL = the Render URL; add `<site>/auth/callback` to Redirect URLs.
+3. 🔑 After Brandon's first sign-in, his auth UID goes into `app.admin_users` (one SQL insert).
+4. 🔑 `RETAIL_PATH` set in Render (kept out of git). `IMEI_HASH_SECRET` is auto-generated by the blueprint.
+5. 🔑 SMTP provider for magic-link email beyond Supabase's built-in low rate limit.
+6. 🔑 Payment provider + sales-tax handling before `PAYMENTS_ENABLED=true`.
+7. 🔎 Spot-check and publish the market values; until then no phone gets an instant offer.

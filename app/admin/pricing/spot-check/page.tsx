@@ -31,7 +31,7 @@ export default async function SpotCheckPage({ searchParams }: { searchParams: Pr
   // A fixed, spread-out sample: every k-th unflagged pending value, so the spot-check covers old and new phones.
   const k = Math.max(1, Math.floor(pendingOk.length / 8));
   const sample = pendingOk.filter((_, i) => i % k === 0).slice(0, 8);
-  const preview = pub && sample.length ? await previewOffers(pub.id, sample.map((r) => [r.slug, r.gb!, []])) : [];
+  const preview = pub && sample.length ? await previewOffers(pub.id, sample.map((r): [string, number, string[]] => [r.slug, r.gb!, []])) : [];
   const review = sp.review === "all";
   const q = (sp.q ?? "").toLowerCase();
   const listed = review ? rows.filter((r) => !q || r.model.toLowerCase().includes(q)) : rows.filter(flagged);
