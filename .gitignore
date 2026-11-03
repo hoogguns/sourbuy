@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+.env
+.env.local
+# generated at build time (npm run icons / npm run seed:build)
+public/*.png
+public/favicon.ico
+public/brand/*.png
+supabase/seed/seed.sql

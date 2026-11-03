@@ -1,0 +1,20 @@
+# Render Blueprint — New + > Blueprint > pick this repo.
+services:
+  - type: web
+    name: sourbuy
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install --include=dev --no-audit --no-fund && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL
+        sync: false # Supabase pooler URI (Project Settings > Database > Connection string > Transaction pooler)
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false # e.g. https://sourbuy.onrender.com
+      - key: NEXT_PUBLIC_CONTACT_EMAIL
+        sync: false # public support inbox shown on /contact
