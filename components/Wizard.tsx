@@ -22,6 +22,8 @@ type Answers = {
   display?: string; // follow-ups for cracked front glass
   touch?: string;
   marks?: string;
+  /** came in from the model search: ask for the ZIP at the end instead of first */
+  zipLast?: boolean;
 };
 
 const gbLabel = (gb: number) => (gb >= 1024 ? `${gb / 1024}TB` : `${gb}GB`);
@@ -50,10 +52,12 @@ const DEFECT_GROUPS: { region: string; items: [string, string][] }[] = [
 type StepId = "zip" | "category" | "manufacturer" | "model" | "storage" | "color" | "carrier" | "lock" | "financing" | "battery" | "condition" | "damage" | "review";
 
 function stepsFor(a: Answers): StepId[] {
-  const s: StepId[] = ["zip", "category", "manufacturer", "model", "storage", "color", "carrier"];
+  const s: StepId[] = a.zipLast ? [] : ["zip"];
+  s.push("category", "manufacturer", "model", "storage", "color", "carrier");
   if (a.originalCarrier !== "UNLOCKED") s.push("lock");
   s.push("financing", "battery", "condition");
   if (a.condition === "EXCEPT") s.push("damage");
+  if (a.zipLast) s.push("zip");
   s.push("review");
   return s;
 }
@@ -109,7 +113,7 @@ function Heading({ children, sub, focusKey }: { children: React.ReactNode; sub?:
   );
 }
 
-export function Wizard() {
+export function Wizard({ initialModel, initialStorage }: { initialModel?: string; initialStorage?: number }) {
   const router = useRouter();
   const [models, setModels] = useState<Model[] | null>(null);
   const [a, setA] = useState<Answers>({});
@@ -119,6 +123,7 @@ export function Wizard() {
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
   const saveTimer = useRef<number | undefined>(undefined);
+  const deepLinked = useRef(false);
 
   useEffect(() => {
     fetch("/api/catalog").then((r) => r.json()).then((d) => setModels(d.models)).catch(() => setError("Couldn't load the phone list. Refresh to try again."));
@@ -127,6 +132,23 @@ export function Wizard() {
       if (d?.step) setStep(d.step);
     }).catch(() => {}).finally(() => setLoaded(true));
   }, []);
+
+  // Arrived from the model search (/sell?model=…&storage=…): skip straight to the first unanswered device question.
+  useEffect(() => {
+    if (!loaded || !models || deepLinked.current || !initialModel) return;
+    deepLinked.current = true;
+    const m = models.find((x) => x.slug === initialModel);
+    if (!m) return;
+    const storageGb = initialStorage && m.storage.includes(initialStorage) ? initialStorage : undefined;
+    setA((prev) => ({ zip: prev.zip, category: "phone", manufacturer: "apple", modelSlug: m.slug, storageGb, zipLast: true }));
+    setStep(storageGb ? "color" : "storage");
+    router.replace("/sell", { scroll: false });
+  }, [loaded, models, initialModel, initialStorage, router]);
+
+  // Let consented analytics know which step we're on (step names only, never answers).
+  useEffect(() => {
+    if (loaded) window.dispatchEvent(new CustomEvent("sb:step", { detail: step }));
+  }, [step, loaded]);
 
   // Autosave to the server-side draft (debounced).
   useEffect(() => {
@@ -215,7 +237,7 @@ export function Wizard() {
 
       {step === "category" && (
         <section>
-          <Heading focusKey={step} sub={a.eligibility?.sameDayEligible ? `Good news: same-day options may be available around ${a.eligibility.city}.` : "Mail-in is available for your ZIP."}>What are you selling?</Heading>
+          <Heading focusKey={step} sub={a.zipLast ? undefined : a.eligibility?.sameDayEligible ? `Good news: same-day options may be available around ${a.eligibility.city}.` : "Mail-in is available for your ZIP."}>What are you selling?</Heading>
           <div className="mt-6 grid gap-3">
             <Option title="Phone" sub="iPhones get an instant offer" selected={a.category === "phone"} onClick={() => nextStep({ category: "phone" })} />
             {[["tablet", "Tablet"], ["watch", "Watch"], ["laptop", "Laptop"]].map(([v, l]) => (
@@ -252,26 +274,23 @@ export function Wizard() {
           <input id="mf" type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search, e.g. 14 Pro"
             className="mt-6 w-full rounded-2xl border-2 border-forest/20 bg-white px-4 py-3 text-lg outline-none focus:border-forest" />
           {!models && <p className="mt-6 text-ink/60">Loading phones…</p>}
+          {models && models.length === 0 && (
+            <p className="mt-6 rounded-2xl bg-lemon p-5 text-ink/80">We&rsquo;re updating our prices right now. Check back shortly, or <Link href="/contact" className="font-bold underline">ask for a human quote</Link>.</p>
+          )}
           <div className="mt-4 space-y-5">
             {grouped.map(([gen, list]) => (
               <div key={gen}>
                 <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-stone">{gen === "SE" ? "iPhone SE" : `iPhone ${gen} family`}</h2>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {list.map((m) => (
-                    <Option key={m.slug} title={m.name} sub={m.quotingEnabled ? undefined : "Human quote — details still being verified"} selected={a.modelSlug === m.slug}
-                      onClick={() => (m.quotingEnabled ? nextStep({ modelSlug: m.slug, storageGb: undefined, color: undefined }) : set({ modelSlug: m.slug }))} />
+                    <Option key={m.slug} title={m.name} selected={a.modelSlug === m.slug}
+                      onClick={() => nextStep({ modelSlug: m.slug, storageGb: undefined, color: undefined })} />
                   ))}
                 </div>
               </div>
             ))}
           </div>
-          {model && !model.quotingEnabled && (
-            <div className="mt-6 rounded-2xl bg-lemon p-5">
-              <p className="font-bold text-forest">We&rsquo;re still verifying {model.name} details.</p>
-              <p className="mt-1 text-ink/80">So instead of guessing, a human will price it.</p>
-              <Link href={`/contact?topic=${model.slug}`} className="tap mt-3 inline-flex items-center rounded-full bg-forest px-5 font-bold text-lime">Request a manual quote</Link>
-            </div>
-          )}
+          <p className="mt-6 text-sm text-ink/70">Don&rsquo;t see yours? <Link href="/contact?topic=other-iphone" className="font-bold text-forest underline">Get a human quote</Link> — we&rsquo;d rather price it by hand than guess.</p>
         </section>
       )}
 
@@ -286,7 +305,7 @@ export function Wizard() {
 
       {step === "color" && model && (
         <section>
-          <Heading focusKey={step}>What color is it?</Heading>
+          <Heading focusKey={step} sub={a.zipLast && a.storageGb ? `${model.name} · ${gbLabel(a.storageGb)}` : undefined}>What color is it?</Heading>
           <div className="mt-6 grid grid-cols-2 gap-3">
             {model.colors.map((c) => <Option key={c} title={c} selected={a.color === c} onClick={() => nextStep({ color: c })} />)}
           </div>

@@ -35,7 +35,9 @@ test("SKUs: one per real storage × color, none for models with unknown colors",
   assert.equal(codes.size, skus.length, "SKU codes unique");
   const expected = MODELS.reduce((n, m) => n + m.storage.length * m.colors.length, 0);
   assert.equal(skus.length, expected);
-  assert.ok(!skus.some((s) => s.modelSlug === "iphone-18-pro"), "no fabricated 18 Pro colors");
+  // 18 Pro colors are now Apple-verified, so it has exactly 4 storage × 4 color SKUs
+  assert.equal(skus.filter((s) => s.modelSlug === "iphone-18-pro").length, 16);
+  assert.equal(skus.length, 475);
   // invalid combination: iPhone 15 Pro Max never shipped 128GB
   assert.ok(!skus.some((s) => s.modelSlug === "iphone-15-pro-max" && s.gb === 128));
   assert.ok(!skus.some((s) => s.modelSlug === "iphone-17" && s.gb === 128));

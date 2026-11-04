@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "./Logo";
+import { AccountMenu } from "./AccountMenu";
 
 export function SiteHeader() {
   return (
@@ -11,8 +12,9 @@ export function SiteHeader() {
         <nav aria-label="Primary" className="flex items-center gap-1 sm:gap-4">
           <Link href="/how-we-price-damage" className="tap hidden items-center px-2 text-sm font-semibold text-forest hover:underline sm:flex">How we price damage</Link>
           <Link href="/same-day-utah" className="tap hidden items-center px-2 text-sm font-semibold text-forest hover:underline md:flex">Same-day Utah</Link>
-          <Link href="/sell" className="tap inline-flex items-center rounded-full bg-forest px-4 text-sm font-bold text-lime hover:bg-forest-2">
-            Get my offer
+          <AccountMenu />
+          <Link href="/sell" className="tap inline-flex items-center whitespace-nowrap rounded-full bg-forest px-4 text-sm font-bold text-lime hover:bg-forest-2">
+            <span className="hidden min-[380px]:inline">Get my&nbsp;</span>offer
           </Link>
         </nav>
       </div>

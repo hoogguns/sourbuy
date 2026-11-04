@@ -12,23 +12,34 @@ export interface CatalogModel {
   colors: string[];
 }
 
-/** Public catalog for the wizard: names, storage tiers and colors only. */
+/**
+ * Public catalog for the wizard and search: only models we can actually price, and only
+ * the storage tiers that have a usable market value. Anything unpriced stays invisible.
+ */
 export async function loadCatalog(): Promise<CatalogModel[]> {
   const sql = db();
-  const rows = await sql<{ slug: string; name: string; generation: string; quoting_enabled: boolean; release_date: Date | null; storage: number[] | null; colors: string[] | null }[]>`
-    select m.slug, m.name, m.generation, m.quoting_enabled, m.release_date,
-      (select array_agg(capacity_gb order by capacity_gb) from app.model_storage where model_id = m.id) storage,
+  const requireApproved = await getSetting<boolean>("require_approved_resale_basis", true);
+  const statuses = requireApproved ? ["APPROVED"] : ["APPROVED", "PENDING_REVIEW"];
+  const rows = await sql<{ slug: string; name: string; generation: string; quoting_enabled: boolean; storage: number[] | null; colors: string[] | null }[]>`
+    select m.slug, m.name, m.generation, m.quoting_enabled,
+      (select array_agg(s.capacity_gb order by s.capacity_gb) from app.model_storage s
+        where s.model_id = m.id and exists (
+          select 1 from app.resale_basis b where b.model_id = m.id and (b.storage_id = s.id or b.storage_id is null)
+            and b.status = any(${statuses}))) storage,
       (select array_agg(name order by sort) from app.model_colors where model_id = m.id) colors
     from app.device_models m
+    where m.quoting_enabled
     order by m.release_date desc nulls first, m.name desc`;
-  return rows.map((r) => ({
-    slug: r.slug,
-    name: r.name,
-    generation: r.generation,
-    quotingEnabled: r.quoting_enabled,
-    storage: r.storage ?? [],
-    colors: r.colors ?? [],
-  }));
+  return rows
+    .map((r) => ({
+      slug: r.slug,
+      name: r.name,
+      generation: r.generation,
+      quotingEnabled: r.quoting_enabled,
+      storage: r.storage ?? [],
+      colors: r.colors ?? [],
+    }))
+    .filter((m) => m.storage.length > 0 && m.colors.length > 0);
 }
 
 export async function loadTerritories(): Promise<Territory[]> {
@@ -63,10 +74,15 @@ export async function resolveDevice(modelSlug: string, storageGb: number, color:
 }
 
 /** Everything the pricing engine needs for one model, read fresh from the database. */
-export async function loadPricingContext(modelId: string, colorName: string): Promise<{ ctx: PricingContext; ruleSetId: string } | null> {
+export async function loadPricingContext(
+  modelId: string,
+  colorName: string,
+  opts: { ruleSetId?: string; treatPendingAsApproved?: boolean } = {}
+): Promise<{ ctx: PricingContext; ruleSetId: string } | null> {
   const sql = db();
-  const [rs] = await sql<{ id: string; version: number; params: RuleSetParams }[]>`
-    select id, version, params from app.pricing_rule_sets where status = 'PUBLISHED'`;
+  const [rs] = opts.ruleSetId
+    ? await sql<{ id: string; version: number; params: RuleSetParams }[]>`select id, version, params from app.pricing_rule_sets where id = ${opts.ruleSetId}`
+    : await sql<{ id: string; version: number; params: RuleSetParams }[]>`select id, version, params from app.pricing_rule_sets where status = 'PUBLISHED'`;
   if (!rs) return null;
 
   const [model] = await sql<{ id: string; name: string; quoting_enabled: boolean }[]>`
@@ -119,7 +135,7 @@ export async function loadPricingContext(modelId: string, colorName: string): Pr
     model: { id: model.id, name: model.name, quotingEnabled: model.quoting_enabled },
     storages: storages.map((s) => ({ gb: s.gb, launchMsrpCents: s.msrp })),
     resaleBases: bases.map<ResaleBasis>((b) => ({
-      id: b.id, amountCents: b.amount_cents, storageGb: b.gb, approved: b.status === "APPROVED",
+      id: b.id, amountCents: b.amount_cents, storageGb: b.gb, approved: b.status === "APPROVED" || (!!opts.treatPendingAsApproved && b.status === "PENDING_REVIEW"),
       sourceLabel: b.source_name ? `${b.source_name} market data, ${b.observed_at?.toISOString().slice(0, 10)}` : "Admin-set value",
     })),
     colorAdjustment: color

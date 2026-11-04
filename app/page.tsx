@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { HeroPhone } from "@/components/HeroPhone";
+import { ModelSearch } from "@/components/ModelSearch";
 
 const steps = [
   { n: "1", t: "Tell us what you've got", d: "Model, storage, battery, and what's going on with it. No account, no phone number, no IMEI yet." },
@@ -46,6 +47,7 @@ export default function Home() {
               How We Price Damage
             </Link>
           </div>
+          <ModelSearch />
         </div>
         <HeroPhone />
       </section>

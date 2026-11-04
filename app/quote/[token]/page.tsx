@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { sha256 } from "@/lib/security";
 import type { PricingResult } from "@/lib/pricing/types";
 import { CopyLink } from "@/components/CopyLink";
+import { getViewer } from "@/lib/auth";
+import { saveQuoteToAccount } from "@/app/account/actions";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your offer", robots: { index: false, follow: false } };
@@ -22,15 +24,19 @@ interface QuoteRow {
   courier_offer_cents: number | null;
   created_at: Date;
   expires_at: Date;
+  user_id: string | null;
 }
 
-export default async function QuotePage({ params }: { params: Promise<{ token: string }> }) {
+export default async function QuotePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ saved?: string }> }) {
   const { token } = await params;
+  const { saved } = await searchParams;
   if (!/^[A-Za-z0-9_-]{30,80}$/.test(token)) notFound();
   const [q] = await db()<QuoteRow[]>`
-    select quote_number, status, inputs, snapshot, standard_offer_cents, dropoff_offer_cents, courier_offer_cents, created_at, expires_at
+    select quote_number, status, inputs, snapshot, standard_offer_cents, dropoff_offer_cents, courier_offer_cents, created_at, expires_at, user_id
     from app.quotes where access_token_hash = ${sha256(token)}`;
   if (!q) notFound();
+  const viewer = await getViewer();
+  const mine = !!q.user_id && q.user_id === viewer.userId;
 
   const r = q.snapshot.result;
   const expired = new Date(q.expires_at).getTime() <= Date.now();
@@ -121,6 +127,15 @@ export default async function QuotePage({ params }: { params: Promise<{ token: s
         </div>
         <Link href="/sell" className="tap inline-flex items-center justify-center rounded-full border-2 border-forest px-5 font-bold text-forest">Change device details</Link>
         <CopyLink />
+        {mine || saved ? (
+          <p className="text-center text-sm font-semibold text-forest">Saved to your account.</p>
+        ) : !q.user_id ? (
+          <form action={saveQuoteToAccount.bind(null, token)}>
+            <button type="submit" className="tap w-full rounded-full border-2 border-forest/30 px-5 font-bold text-forest">
+              {viewer.userId ? "Save to my account" : "Sign in to save this quote"}
+            </button>
+          </form>
+        ) : null}
         {r.status === "OK" && !expired && (
           <Link href={`/challenge/${token}`} className="tap inline-flex items-center justify-center rounded-full bg-lemon px-5 py-3 text-center font-bold text-forest">
             I think you&rsquo;re trying to rip me off. The other guys offered more.

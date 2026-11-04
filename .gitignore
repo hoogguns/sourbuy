@@ -8,4 +8,4 @@ out/
 public/*.png
 public/favicon.ico
 public/brand/*.png
-supabase/seed/seed.sql
+supabase/seed/*.sql

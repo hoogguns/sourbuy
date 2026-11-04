@@ -18,3 +18,13 @@ services:
         sync: false # e.g. https://sourbuy.onrender.com
       - key: NEXT_PUBLIC_CONTACT_EMAIL
         sync: false # public support inbox shown on /contact
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        value: https://jsetsksysejqnuqnapgy.supabase.co
+      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+        value: sb_publishable_dhEjsV0KU3sI80f4czw8SA_Csd7m6tJ # public by design
+      - key: RETAIL_PATH
+        sync: false # secret store prefix; set in the Render dashboard only
+      - key: PAYMENTS_ENABLED
+        value: "false"
+      - key: IMEI_HASH_SECRET
+        generateValue: true

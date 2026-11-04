@@ -11,7 +11,8 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { CARRIERS, MODELS, RESALE_OBSERVATIONS, type ModelSeed } from "../data/catalog";
-import { DEFECTS, REPAIR_RULES, RULE_SET_V1 } from "../data/pricing-defaults";
+import { DEFECTS, REPAIR_RULES, RULE_SET_V1, RULE_SET_V2 } from "../data/pricing-defaults";
+import { MARKET_OBSERVED_AT, SWAPPA_SALE_BY_STORAGE, marketAnomalies } from "../data/market-2026-11-03";
 import { MEET_POINTS, TERRITORIES } from "../data/territories";
 
 /** Must match the SQL expression in the skus insert below. */
@@ -70,7 +71,8 @@ on conflict (slug) do update set name=excluded.name, generation=excluded.generat
   release_verification=excluded.release_verification, display_type=excluded.display_type, biometrics=excluded.biometrics,
   discontinued=excluded.discontinued, storage_verification=excluded.storage_verification,
   color_verification=excluded.color_verification, notes=excluded.notes, sources=excluded.sources,
-  external_refs=excluded.external_refs, updated_at=now();
+  external_refs=excluded.external_refs, updated_at=now(),
+  quoting_enabled = case when app.device_models.color_verification = 'UNKNOWN' then excluded.quoting_enabled else app.device_models.quoting_enabled end;
 
 insert into app.model_storage (model_id, capacity_gb)
 select dm.id, (s->>0)::int
@@ -194,6 +196,150 @@ insert into app.settings (key, value) values
 on conflict (key) do nothing;
 
 commit;
+` + buildIteration2Sql();
+}
+
+/**
+ * Iteration 2 data: verified 2026 models, per-storage Swappa sale prices,
+ * refreshed (still unapproved) resale bases, rule set v2, starting retail
+ * prices, and research-queue resolution. Idempotent; safe on a fresh DB too.
+ */
+export function buildIteration2Sql(): string {
+  const anomalies = new Set(marketAnomalies().map((a) => `${a.slug}:${a.gb}`));
+  const payload = {
+    models: MODELS.filter((m) => ["iphone-18-pro", "iphone-18-pro-max", "iphone-duo"].includes(m.slug)).map(({ storage, ...m }) => ({
+      ...m, skuPrefix: modelToken(m.slug),
+      storage: storage.map((t) => [t.gb, t.launchMsrpUsd, t.msrpVerification]),
+    })),
+    market: Object.entries(SWAPPA_SALE_BY_STORAGE).flatMap(([slug, rows]) =>
+      rows.map(([gb, usd]) => {
+        const anomaly = anomalies.has(`${slug}:${gb}`);
+        return {
+          slug, gb, usd, anomaly,
+          url: `https://swappa.com/prices/${MODELS.find((m) => m.slug === slug)!.swappaSlug}`,
+          note: `Swappa average SALE price, ${gb >= 1024 ? gb / 1024 + "TB" : gb + "GB"}` + (anomaly ? " — ANOMALY: lower than a smaller tier; needs human review" : ""),
+        };
+      })
+    ),
+    observedAt: MARKET_OBSERVED_AT,
+    ruleSetV2: RULE_SET_V2,
+  };
+  const json = JSON.stringify(payload);
+  if (json.includes("$S2$")) throw new Error("payload contains the dollar-quote tag");
+  return `
+-- ───────── iteration 2 ─────────
+begin;
+create temp table _s2 on commit drop as select $S2$${json}$S2$::jsonb as d;
+
+-- 2026 models now verified on Apple (18 Pro colors/tiers, Duo prices)
+update app.device_models dm set
+  release_date = m."releaseDate"::date, release_verification = m."releaseVerification",
+  storage_verification = m."storageVerification", color_verification = m."colorVerification",
+  notes = m.notes, sources = m.sources,
+  quoting_enabled = case when dm.color_verification = 'UNKNOWN' then jsonb_array_length(m.colors) > 0 else dm.quoting_enabled end,
+  updated_at = now()
+from _s2, jsonb_to_recordset(d->'models') as m(slug text, "releaseDate" text, "releaseVerification" text,
+  "storageVerification" text, "colorVerification" text, notes text, sources jsonb, colors jsonb)
+where dm.slug = m.slug;
+
+insert into app.model_storage (model_id, capacity_gb)
+select dm.id, (s->>0)::int from _s2, jsonb_array_elements(d->'models') m, jsonb_array_elements(m->'storage') s
+, app.device_models dm where dm.slug = m->>'slug'
+on conflict do nothing;
+
+insert into app.model_colors (model_id, name, sort)
+select dm.id, c.value #>> '{}', c.ord - 1
+from _s2, jsonb_array_elements(d->'models') m, jsonb_array_elements(m->'colors') with ordinality c(value, ord)
+, app.device_models dm where dm.slug = m->>'slug'
+on conflict (model_id, name) do update set sort = excluded.sort;
+
+insert into app.skus (code, model_id, storage_id, color_id)
+select 'APL-' || (dm.external_refs->>'skuPrefix') || '-' || st.capacity_gb || '-'
+       || upper(regexp_replace(regexp_replace(c.name, '\\(PRODUCT\\)RED', 'RED', 'gi'), '[^A-Za-z0-9]', '', 'g')),
+       dm.id, st.id, c.id
+from app.device_models dm
+join app.model_storage st on st.model_id = dm.id
+join app.model_colors c on c.model_id = dm.id
+on conflict (code) do nothing;
+
+-- Correct launch MSRP rows whose value or verification changed (e.g. UNKNOWN -> verified)
+update app.price_observations o set
+  amount_cents = (s->>1)::int * 100, verification = s->>2,
+  source_name = m->'sources'->0->>'name', source_url = m->'sources'->0->>'url'
+from _s2, jsonb_array_elements(d->'models') m, jsonb_array_elements(m->'storage') s, app.device_models dm, app.model_storage st
+where dm.slug = m->>'slug' and st.model_id = dm.id and st.capacity_gb = (s->>0)::int
+  and o.storage_id = st.id and o.price_type = 'LAUNCH_MSRP' and s->>1 is not null
+  and (o.amount_cents is distinct from (s->>1)::int * 100 or o.verification <> s->>2);
+
+-- Per-storage Swappa sale prices
+insert into app.price_observations (model_id, storage_id, price_type, amount_cents, condition, source_name, source_url, observed_at, verification, notes)
+select dm.id, st.id, 'USED_RESALE', x.usd * 100, 'USED_MIXED', 'Swappa', x.url, (d->>'observedAt')::timestamptz, 'OBSERVED_THIRD_PARTY', x.note
+from _s2, jsonb_to_recordset(d->'market') as x(slug text, gb int, usd int, anomaly boolean, url text, note text)
+join app.device_models dm on dm.slug = x.slug
+join app.model_storage st on st.model_id = dm.id and st.capacity_gb = x.gb
+where not exists (select 1 from app.price_observations o where o.storage_id = st.id and o.price_type = 'USED_RESALE'
+  and o.observed_at = (d->>'observedAt')::timestamptz);
+
+-- Refresh unapproved bases to the newest per-storage observation; never touch approved ones
+with latest as (
+  select distinct on (o.storage_id) o.id, o.model_id, o.storage_id, o.amount_cents
+  from app.price_observations o
+  where o.price_type = 'USED_RESALE' and o.source_name = 'Swappa' and o.storage_id is not null
+  order by o.storage_id, o.observed_at desc
+)
+update app.resale_basis b set amount_cents = l.amount_cents, derived_from = l.id
+from latest l where b.storage_id = l.storage_id and b.status = 'PENDING_REVIEW' and b.derived_from is distinct from l.id;
+
+insert into app.resale_basis (model_id, storage_id, amount_cents, derived_from, status)
+select distinct on (o.storage_id) o.model_id, o.storage_id, o.amount_cents, o.id, 'PENDING_REVIEW'
+from app.price_observations o
+where o.price_type = 'USED_RESALE' and o.source_name = 'Swappa' and o.storage_id is not null
+  and not exists (select 1 from app.resale_basis b where b.storage_id = o.storage_id and b.status <> 'RETIRED')
+order by o.storage_id, o.observed_at desc;
+
+-- Model-level guesses are superseded wherever per-storage data now exists
+update app.resale_basis b set status = 'RETIRED'
+where b.storage_id is null and b.status = 'PENDING_REVIEW'
+  and exists (select 1 from app.resale_basis p where p.model_id = b.model_id and p.storage_id is not null and p.status <> 'RETIRED');
+
+-- Rule set v2: Brandon's market-percent model. Publish it once, retiring v1.
+insert into app.pricing_rule_sets (version, status, params, notes)
+select 2, 'DRAFT', d->'ruleSetV2', 'Market-percent: mail-in -20%, drop-off -33%, courier -38% of market; repairs still deducted' from _s2
+on conflict (version) do nothing;
+insert into app.repair_cost_rules (rule_set_id, defect_code, model_id, adjustment_type, amount, min_cents, max_cents, validated, source)
+select (select id from app.pricing_rule_sets where version = 2), r.defect_code, r.model_id, r.adjustment_type, r.amount, r.min_cents, r.max_cents, r.validated, r.source
+from app.repair_cost_rules r where r.rule_set_id = (select id from app.pricing_rule_sets where version = 1)
+on conflict do nothing;
+update app.pricing_rule_sets set status = 'RETIRED'
+where version = 1 and status = 'PUBLISHED' and exists (select 1 from app.pricing_rule_sets where version = 2 and status = 'DRAFT');
+update app.pricing_rule_sets set status = 'PUBLISHED', published_at = now()
+where version = 2 and status = 'DRAFT' and not exists (select 1 from app.pricing_rule_sets where status = 'PUBLISHED');
+
+-- Starting retail prices: Swappa sale price rounded to the nearest $X9 (anomalous tiers left unpriced = hidden)
+insert into app.retail_prices (model_id, storage_id, condition, price_cents, market_ref_cents, source, updated_by)
+select dm.id, st.id, null, app.round_to_x9(x.usd * 100), x.usd * 100, 'SWAPPA_X9', 'seed'
+from _s2, jsonb_to_recordset(d->'market') as x(slug text, gb int, usd int, anomaly boolean)
+join app.device_models dm on dm.slug = x.slug
+join app.model_storage st on st.model_id = dm.id and st.capacity_gb = x.gb
+where not x.anomaly
+on conflict do nothing;
+
+-- Close research items the new data answers
+update app.research_queue q set status = 'RESOLVED', resolved_at = now()
+from app.device_models m
+where q.entity_type = 'device_model' and q.entity_ref = m.slug and q.status = 'OPEN' and (
+     (q.field = 'colors' and m.color_verification not in ('NEEDS_REVIEW','UNKNOWN'))
+  or (q.field = 'storage' and m.storage_verification not in ('NEEDS_REVIEW','UNKNOWN'))
+  or (q.field = 'release_date' and m.release_verification not in ('NEEDS_REVIEW','UNKNOWN'))
+  or (q.field = 'launch_msrp' and not exists (select 1 from app.price_observations o where o.model_id = m.id
+        and o.price_type = 'LAUNCH_MSRP' and o.verification not in ('VERIFIED_PRIMARY'))));
+
+insert into app.settings (key, value) values
+  ('retail_shipping_cents', '0'::jsonb),
+  ('retail_store_open', 'false'::jsonb)
+on conflict (key) do nothing;
+
+commit;
 `;
 }
 
@@ -201,5 +347,6 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const sql = buildSeedSql();
   mkdirSync(new URL("../supabase/seed/", import.meta.url), { recursive: true });
   writeFileSync(new URL("../supabase/seed/seed.sql", import.meta.url), sql);
+  writeFileSync(new URL("../supabase/seed/seed-iteration2.sql", import.meta.url), buildIteration2Sql());
   console.log(`seed.sql written: ${sql.length} bytes, ${buildSkus().length} SKUs expected, ${MODELS.length} models`);
 }

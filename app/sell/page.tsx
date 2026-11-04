@@ -7,6 +7,9 @@ export const metadata: Metadata = {
   alternates: { canonical: "/sell" },
 };
 
-export default function SellPage() {
-  return <Wizard />;
+export default async function SellPage({ searchParams }: { searchParams: Promise<{ model?: string; storage?: string }> }) {
+  const sp = await searchParams;
+  const model = typeof sp.model === "string" && /^[a-z0-9-]{3,40}$/.test(sp.model) ? sp.model : undefined;
+  const storage = Number(sp.storage);
+  return <Wizard initialModel={model} initialStorage={Number.isInteger(storage) && storage > 0 ? storage : undefined} />;
 }

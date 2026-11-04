@@ -14,9 +14,12 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
     "seed:build": "tsx scripts/build-seed.ts",
-    "icons": "tsx scripts/gen-icons.ts"
+    "icons": "tsx scripts/gen-icons.ts",
+    "spot-check": "tsx scripts/spot-check.ts"
   },
   "dependencies": {
+    "@supabase/ssr": "^0.6.1",
+    "@supabase/supabase-js": "^2.50.0",
     "next": "^15.5.0",
     "postgres": "^3.4.5",
     "react": "^19.1.0",
