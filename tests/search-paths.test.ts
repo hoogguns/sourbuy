@@ -28,3 +28,15 @@ test("safeNext blocks open redirects", () => {
   assert.equal(safeNext("/quote/abc?x=1"), "/quote/abc?x=1");
   for (const bad of ["https://evil.test", "//evil.test", "/\\evil.test", "evil", "", null, "/ok\r\nSet-Cookie: x"]) assert.equal(safeNext(bad), "/account", String(bad));
 });
+
+test("publicOrigin never leaks the internal proxy address", async () => {
+  const { publicOrigin } = await import("../lib/paths");
+  const internal = (h: Record<string, string> = {}) => new Request("http://localhost:10000/auth/callback?code=x", { headers: h });
+  const saved = process.env.NEXT_PUBLIC_SITE_URL;
+  process.env.NEXT_PUBLIC_SITE_URL = "https://sourbuy-c02z.onrender.com/";
+  assert.equal(publicOrigin(internal({ "x-forwarded-host": "evil.test" })), "https://sourbuy-c02z.onrender.com");
+  delete process.env.NEXT_PUBLIC_SITE_URL;
+  assert.equal(publicOrigin(internal({ "x-forwarded-host": "sourbuy-c02z.onrender.com", "x-forwarded-proto": "https" })), "https://sourbuy-c02z.onrender.com");
+  assert.equal(publicOrigin(internal()), "http://localhost:10000");
+  if (saved !== undefined) process.env.NEXT_PUBLIC_SITE_URL = saved;
+});
