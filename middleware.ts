@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { forwardedIp, guardDeps, judge, type Decision } from "@/lib/bot-guard";
+import { checkHelperKey, helperKeyFrom, helperSecret } from "@/lib/helper-key";
 
 const TERMS_NOTE = "Automated collection of Sour Buy prices or quotes isn't permitted. See https://sourbuy.com/terms";
 
@@ -43,20 +44,23 @@ const STORE_HEADER = "x-sb-store";
  *  2. Refresh Supabase auth cookies for signed-in visitors (anonymous visitors skip this entirely).
  *
  *  0. Before either: the bot guard (lib/bot-guard.ts). Verified search engines pass, scripts and floods
- *     are slowed down or refused before they cost anything.
+ *     are slowed down or refused before they cost anything. A valid helper key (lib/helper-key.ts: Brandon's
+ *     devices and the AI assistants he's given one) skips the guard entirely.
  */
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const ip = forwardedIp(request.headers.get("x-forwarded-for"));
-  const decision = await judge({ ip, ua: request.headers.get("user-agent") ?? "", path: pathname }, guardDeps());
-  if (decision.action !== "allow") {
-    if (decision.action === "refuse" || decision.log) {
-      // A short hash, not the address: enough to spot a repeat offender in the logs.
-      const who = createHash("sha256").update(ip ?? "").digest("hex").slice(0, 12);
-      console.warn(`[bot-guard] ${decision.action === "refuse" ? `refused (${decision.reason})` : "throttled"} ${who} ${pathname}`);
+  if (!checkHelperKey(helperKeyFrom(request.headers), helperSecret())) {
+    const ip = forwardedIp(request.headers.get("x-forwarded-for"));
+    const decision = await judge({ ip, ua: request.headers.get("user-agent") ?? "", path: pathname }, guardDeps());
+    if (decision.action !== "allow") {
+      if (decision.action === "refuse" || decision.log) {
+        // A short hash, not the address: enough to spot a repeat offender in the logs.
+        const who = createHash("sha256").update(ip ?? "").digest("hex").slice(0, 12);
+        console.warn(`[bot-guard] ${decision.action === "refuse" ? `refused (${decision.reason})` : "throttled"} ${who} ${pathname}`);
+      }
+      return refusal(decision, pathname);
     }
-    return refusal(decision, pathname);
   }
 
   const secret = (process.env.RETAIL_PATH ?? "").replace(/^\/+|\/+$/g, "");

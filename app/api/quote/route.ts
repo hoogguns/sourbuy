@@ -1,8 +1,9 @@
 import { transaction } from "@/lib/db";
-import { loadPricingContext, loadTerritories, resolveDevice } from "@/lib/data";
+import { getSetting, loadPricingContext, loadTerritories, resolveDevice } from "@/lib/data";
 import { calculateQuote, quoteExpiresAt } from "@/lib/pricing/engine";
 import { clientIp, isSameOrigin, json, newReference, newSecret, rateLimit, sha256 } from "@/lib/security";
 import { isLoopback } from "@/lib/bot-guard";
+import { checkHelperKey, helperKeyFrom, helperSecret, isRevoked, type HelperKeyRecord } from "@/lib/helper-key";
 import { checkEligibility } from "@/lib/territory";
 import { quoteRequestSchema } from "@/lib/validation";
 import { getViewer } from "@/lib/auth";
@@ -12,7 +13,8 @@ export const dynamic = "force-dynamic";
 /**
  * How many quotes one IP address may create. Every quote counts, even the same phone asked twice. Someone
  * selling a phone needs a few; collecting our price list takes hundreds, so these stop that cold.
- * Not counted: requests from the box itself (tests, health checks) and the signed-in admin.
+ * Not counted: requests from the box itself (tests, health checks), the signed-in admin, and anyone holding
+ * a helper key that hasn't been revoked (Brandon's devices, AI assistants he's invited).
  */
 const QUOTE_CAPS: [bucket: string, limit: number, windowSeconds: number, message: string][] = [
   ["quote", 7, 600, "That's a lot of quotes in a few minutes. Take a breather and try again shortly."],
@@ -31,7 +33,10 @@ export async function POST(req: Request) {
   if (!isSameOrigin(req)) return json({ error: "Bad origin" }, 403);
   const viewer = await getViewer();
   const ip = clientIp(req);
-  if (!viewer.isAdmin && ip !== "unknown" && !isLoopback(ip)) {
+  const helper = checkHelperKey(helperKeyFrom(req.headers), helperSecret());
+  // Revoking a key takes effect here straight away (this is where the prices are).
+  const trustedHelper = !!helper && !isRevoked(await getSetting<HelperKeyRecord[]>("helper_keys", []), helper.id);
+  if (!viewer.isAdmin && !trustedHelper && ip !== "unknown" && !isLoopback(ip)) {
     for (const [bucket, limit, windowSeconds, message] of QUOTE_CAPS) {
       if (!(await rateLimit(bucket, req, limit, windowSeconds))) return json({ error: message }, 429, { "retry-after": String(untilWindowEnds(windowSeconds)) });
     }
