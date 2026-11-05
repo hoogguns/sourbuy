@@ -9,6 +9,7 @@ import { PhotoUpload } from "@/components/PhotoUpload";
 import { getViewer } from "@/lib/auth";
 import { photosEnabled } from "@/lib/photos";
 import { saveQuoteToAccount } from "@/app/account/actions";
+import { displayDetail } from "@/lib/market-label";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Your offer", robots: { index: false, follow: false } };
@@ -108,7 +109,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
                 <div key={l.code} className="flex items-start justify-between gap-4 p-3">
                   <dt>
                     <span className="font-semibold">{l.label}</span>
-                    {l.detail && <span className="block text-xs text-stone">{l.detail}</span>}
+                    {l.detail && <span className="block text-xs text-stone">{displayDetail(l.detail)}</span>}
                   </dt>
                   <dd className={`font-bold tabular-nums ${l.cents < 0 ? "text-sour" : "text-forest"}`}>{l.cents < 0 ? `−${usd(-l.cents)}` : usd(l.cents)}</dd>
                 </div>

@@ -8,6 +8,7 @@ import type { PricingResult } from "@/lib/pricing/types";
 import { Card, Field, Flash, PageTitle, Pill, SubmitButton, Table, Td, inputCls } from "@/components/admin/ui";
 import { PhotoGrid, type AdminPhoto } from "@/components/admin/PhotoGrid";
 import { createBuyback } from "../../_actions/ops";
+import { displayDetail } from "@/lib/market-label";
 
 export default async function AdminQuotePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
   await requireAdminPage();
@@ -55,7 +56,7 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
         {r.status !== "OK" && <p className="mb-3 font-semibold">{r.reason}</p>}
         <Table head={["Line", "Amount", "Detail"]}>
           {r.lines.map((l) => (
-            <tr key={l.code}><Td className="font-semibold">{l.label}</Td><Td className={l.cents < 0 ? "text-sour" : ""}>{l.cents < 0 ? `−${usd(-l.cents)}` : usd(l.cents)}</Td><Td className="text-stone">{l.detail}</Td></tr>
+            <tr key={l.code}><Td className="font-semibold">{l.label}</Td><Td className={l.cents < 0 ? "text-sour" : ""}>{l.cents < 0 ? `−${usd(-l.cents)}` : usd(l.cents)}</Td><Td className="text-stone">{displayDetail(l.detail)}</Td></tr>
           ))}
         </Table>
         {r.status === "OK" && r.suppressedDefects.length > 0 && <p className="mt-2 text-sm text-stone">Not double-charged: {r.suppressedDefects.map((s) => s.code).join(", ")}</p>}
