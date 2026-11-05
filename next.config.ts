@@ -35,6 +35,18 @@ const config: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  // The hidden store. Middleware tags requests that arrive under the secret RETAIL_PATH prefix with
+  // x-sb-store (and strips that header from everything else); this maps them onto the store pages.
+  // The secret itself never appears here, so it can't leak through the client build manifest.
+  async rewrites() {
+    return {
+      beforeFiles: [
+        { source: "/:prefix/:path*", has: [{ type: "header" as const, key: "x-sb-store" }], destination: "/store-internal/:path*" },
+      ],
+      afterFiles: [],
+      fallback: [],
+    };
+  },
   // Spec names for pages that already exist under a clearer URL: one page, one canonical address.
   async redirects() {
     return [

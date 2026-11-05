@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { storeBase } from "@/lib/paths";
 
@@ -10,9 +11,12 @@ export const metadata: Metadata = {
 };
 export const dynamic = "force-dynamic";
 
-export default function StoreLayout({ children }: { children: React.ReactNode }) {
+export default async function StoreLayout({ children }: { children: React.ReactNode }) {
   const base = storeBase();
   if (!base) notFound();
+  // Only requests that came in through the secret prefix carry the secret in this header (middleware
+  // sets it and strips any copy sent by a browser), so /store-internal itself stays a plain 404.
+  if ((await headers()).get("x-sb-store") !== base.slice(1)) notFound();
   return (
     <div className="mx-auto max-w-5xl px-4 pb-16 pt-6">
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">

@@ -1,4 +1,5 @@
 import { defineConfig } from "@playwright/test";
+import { STORE_ORIGIN, STORE_SECRET } from "./e2e/store-env";
 
 /**
  * Mobile-first end-to-end tests. Every project is Chromium with a phone viewport, touch and a phone
@@ -26,7 +27,18 @@ export default defineConfig({
   use: { baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000", trace: "retain-on-failure", screenshot: "only-on-failure" },
   webServer: process.env.E2E_BASE_URL
     ? undefined
-    : { command: "npm run start", url: "http://localhost:3000/api/health", reuseExistingServer: !process.env.CI, timeout: 120_000 },
+    : [
+        { command: "npm run start", url: "http://localhost:3000/api/health", reuseExistingServer: !process.env.CI, timeout: 120_000 },
+        // A second copy started the way the Lightsail service starts it (bound to 127.0.0.1), with the
+        // hidden store switched on. e2e/store.spec.ts talks to this one.
+        {
+          command: "npx next start -p 3001 -H 127.0.0.1",
+          url: `${STORE_ORIGIN}/api/health`,
+          reuseExistingServer: !process.env.CI,
+          timeout: 120_000,
+          env: { RETAIL_PATH: STORE_SECRET },
+        },
+      ],
   projects: [
     { name: "320", use: phone(320, 568) },
     { name: "375", use: phone(375, 667) },

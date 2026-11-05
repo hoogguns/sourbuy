@@ -1,5 +1,6 @@
 import "server-only";
 import { db } from "./db";
+import { marketLabel } from "./market-label";
 import type { Territory } from "./territory";
 import type { Adjustment, DefectDef, PricingContext, RepairRule, ResaleBasis, RuleSetParams } from "./pricing/types";
 
@@ -155,7 +156,7 @@ export async function loadPricingContext(
     storages: storages.map((s) => ({ gb: s.gb, launchMsrpCents: s.msrp })),
     resaleBases: bases.map<ResaleBasis>((b) => ({
       id: b.id, amountCents: b.amount_cents, storageGb: b.gb, approved: b.status === "APPROVED" || (!!opts.treatPendingAsApproved && b.status === "PENDING_REVIEW"),
-      sourceLabel: b.source_name ? `${b.source_name} market data, ${b.observed_at?.toISOString().slice(0, 10)}` : "Admin-set value",
+      sourceLabel: marketLabel(b.source_name ? "LEGACY" : "MANUAL", b.observed_at),
     })),
     colorAdjustment: color
       ? ({ type: color.adjustment_type, amount: Number(color.amount), minCents: color.min_cents ?? undefined, maxCents: color.max_cents ?? undefined } satisfies Adjustment)
