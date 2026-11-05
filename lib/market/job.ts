@@ -94,7 +94,7 @@ async function refreshSource(src: SourceRow, catalog: CatalogEntry[]): Promise<s
         sample: report.matched.slice(0, 60).map((m) => ({ phone: names.get(m.modelId), gb: m.gb, cents: m.priceCents, rows: m.rows })),
       };
       await tx`update app.market_sources set last_checked_at = now(), last_ok_at = now(), last_status = 'OK', last_error = null,
-        last_report = ${tx.json(summary)} where id = ${src.id}`;
+        last_report = ${tx.json(summary as never)} where id = ${src.id}`;
     });
     return null;
   } catch (e) {
@@ -201,7 +201,7 @@ export async function runMarketUpdate(trigger: "SCHEDULE" | "ADMIN", today = new
           await tx`update app.market_proposals set status = 'SUPERSEDED', decided_at = now() where storage_id = ${r.storage_id} and status = 'PENDING'`;
           await tx`insert into app.audit_log (actor, action, entity, entity_id, before, after)
             values ('system', 'MARKET_VALUE_AUTO_APPLIED', 'resale_basis', ${r.storage_id},
-              ${tx.json(b ? { cents: b.amount_cents, origin: b.origin } : null)}, ${tx.json({ cents: cand.cents, origin: cand.origin, reason: d.reason })})`;
+              ${tx.json((b ? { cents: b.amount_cents, origin: b.origin } : null) as never)}, ${tx.json({ cents: cand.cents, origin: cand.origin, reason: d.reason } as never)})`;
         });
         out.applied++;
       } else if (d.action === "PROPOSE") {
@@ -263,7 +263,7 @@ export async function applyProposals(ids: string[] | "ALL", adminUserId: string,
       await tx`update app.market_proposals set status = 'APPLIED', decided_at = now(), decided_by = ${adminUserId} where id = ${p.id}`;
       await tx`insert into app.audit_log (actor, action, entity, entity_id, before, after)
         values (${actor}, 'MARKET_VALUE_APPROVED', 'resale_basis', ${p.storage_id},
-          ${tx.json(b ? { cents: b.amount_cents, origin: b.origin } : null)}, ${tx.json({ cents: p.amount_cents, origin: p.origin })})`;
+          ${tx.json((b ? { cents: b.amount_cents, origin: b.origin } : null) as never)}, ${tx.json({ cents: p.amount_cents, origin: p.origin } as never)})`;
       done++;
     }
     if (done) await tx`update app.admin_notifications set acknowledged_at = now(), read_at = coalesce(read_at, now()) where type = 'MARKET_REVIEW' and acknowledged_at is null
@@ -281,7 +281,7 @@ export async function dismissProposals(ids: string[] | "ALL", adminUserId: strin
         ? await tx<{ id: string }[]>`update app.market_proposals set status = 'DISMISSED', decided_at = now(), decided_by = ${adminUserId} where status = 'PENDING' returning id`
         : await tx<{ id: string }[]>`update app.market_proposals set status = 'DISMISSED', decided_at = now(), decided_by = ${adminUserId}
             where status = 'PENDING' and id = any(${ids}::uuid[]) returning id`;
-    await tx`insert into app.audit_log (actor, action, entity, entity_id, after) values (${actor}, 'MARKET_PROPOSALS_DISMISSED', 'market_proposals', null, ${tx.json({ count: rows.length })})`;
+    await tx`insert into app.audit_log (actor, action, entity, entity_id, after) values (${actor}, 'MARKET_PROPOSALS_DISMISSED', 'market_proposals', null, ${tx.json({ count: rows.length } as never)})`;
     await tx`update app.admin_notifications set acknowledged_at = now() where type = 'MARKET_REVIEW' and acknowledged_at is null
       and not exists (select 1 from app.market_proposals where status = 'PENDING')`;
     return rows.length;

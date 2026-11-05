@@ -128,8 +128,8 @@ export async function saveSettings(form: FormData) {
   });
   const rulesBefore = await getSetting<unknown>("market_rules", null);
   await transaction(async (tx) => {
-    await tx`insert into app.settings (key, value) values ('market_formula', ${tx.json(formula)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
-    await tx`insert into app.settings (key, value) values ('market_rules', ${tx.json(rules)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
+    await tx`insert into app.settings (key, value) values ('market_formula', ${tx.json(formula as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
+    await tx`insert into app.settings (key, value) values ('market_rules', ${tx.json(rules as never)}) on conflict (key) do update set value = excluded.value, updated_at = now()`;
     await audit(tx, actorOf(v), "MARKET_SETTINGS_UPDATED", "settings", "market_formula", { formula: before, rules: rulesBefore }, { formula, rules });
   });
   back("ok", "Saved. The next check (nightly, or Check now) uses these numbers. Big changes still wait for your OK.");
