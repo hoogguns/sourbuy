@@ -7,6 +7,7 @@ import { BUYBACK_STATUSES, buybackLabel } from "@/lib/admin/statuses";
 import { photosEnabled } from "@/lib/photos";
 import { CopyLink } from "@/components/CopyLink";
 import { PhotoUpload } from "@/components/PhotoUpload";
+import { prepSteps } from "@/lib/accept-copy";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Track your order", robots: { index: false, follow: false } };
@@ -47,14 +48,14 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
             {mailIn ? (
               <>
                 <li>We email you a prepaid shipping label. <strong>Please don&rsquo;t ship until it arrives.</strong></li>
-                <li>Before you pack it: back it up, turn off Find My, sign out of iCloud, then erase it (Settings → General → Transfer or Reset iPhone). Take out the SIM.</li>
+                <li>Before you pack it: {prepSteps(t.model)}. Take out the SIM.</li>
                 <li>Pack it snugly — a small box with padding beats an envelope.</li>
                 <li>We inspect it, confirm the price, and pay you. This page updates at every step.</li>
               </>
             ) : (
               <>
                 <li>We get in touch to confirm a real time and place. Nothing is booked until we both confirm it.</li>
-                <li>Before we meet: back it up, turn off Find My, sign out of iCloud, then erase it.</li>
+                <li>Before we meet: {prepSteps(t.model)}.</li>
                 <li>We inspect it on the spot (usually about five minutes), confirm the price, and pay you.</li>
               </>
             )}

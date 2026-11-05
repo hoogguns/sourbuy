@@ -8,9 +8,17 @@ PSQL=(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q)
 "${PSQL[@]}" -c "do \$\$ begin create role anon nologin; exception when duplicate_object then null; end \$\$;"
 "${PSQL[@]}" -c "do \$\$ begin create role authenticated nologin; exception when duplicate_object then null; end \$\$;"
 
-for f in supabase/migrations/*.sql; do echo "migrate $f"; "${PSQL[@]}" -f "$f"; done
+# The seed needs tables from 0001–0006; migrations from 0007 on (Samsung, …) add data on top of a seeded
+# database, the way production got them. So: 0001–0006, then the seed, then the rest.
+SEED_AFTER=0006
 npm run seed:build
-"${PSQL[@]}" -f supabase/seed/seed.sql
+seeded=0
+for f in supabase/migrations/*.sql; do
+  n=$(basename "$f" | cut -c1-4)
+  if [ "$seeded" = 0 ] && [ "$n" \> "$SEED_AFTER" ]; then echo "seed"; "${PSQL[@]}" -f supabase/seed/seed.sql; seeded=1; fi
+  echo "migrate $f"; "${PSQL[@]}" -f "$f"
+done
+[ "$seeded" = 1 ] || { echo "seed"; "${PSQL[@]}" -f supabase/seed/seed.sql; }
 
 # CI stands in for Brandon's spot-check: approve every per-storage market value that isn't flagged.
 "${PSQL[@]}" -c "update app.resale_basis b set status = 'APPROVED', approved_at = now()

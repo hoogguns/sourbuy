@@ -1,4 +1,5 @@
 /** Email bodies as pure functions (unit-tested). Plain text first; the HTML is the same words, escaped. */
+import { prepSteps } from "./accept-copy";
 
 export interface Email { subject: string; text: string; html: string }
 
@@ -28,7 +29,7 @@ export function orderAccepted(o: { name: string; txnRef: string; model: string; 
     `Hi ${first},`,
     `You accepted ${usd(o.amountCents)} for your ${o.model} (${METHOD[o.method]}). Your order number is ${o.txnRef}.`,
     next,
-    "Before it leaves your hands: back it up, turn off Find My, sign out of iCloud, and erase it (Settings → General → Transfer or Reset iPhone).",
+    `Before it leaves your hands: ${prepSteps(o.model)}.`,
     "Your private tracking link is below. Anyone with it can see your order status, so keep it to yourself.",
     "The final price is confirmed when we inspect the phone. If it's in better shape than you said, the offer goes up.",
   ];

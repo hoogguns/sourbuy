@@ -12,9 +12,9 @@ export interface FormulaSettings {
 export const DEFAULT_FORMULA_SETTINGS: FormulaSettings = {
   enabled: true,
   default: DEFAULT_FORMULA,
-  // Samsung flagships lose value faster than iPhones. A cautious first guess: refit it from real
-  // values in admin once some are approved.
-  byManufacturer: { samsung: { start: 0.75, annual: 0.7, storageShare: 0.5, floor: 0.06 } },
+  // Samsung flagships lose value faster than iPhones. A cautious first guess (not fitted to data yet):
+  // refit it in admin once some Galaxy values are approved.
+  byManufacturer: { samsung: { start: 0.8, annual: 0.72, storageShare: 0.5, floor: 0.06 } },
 };
 
 const num = (v: unknown, lo: number, hi: number, fallback: number) => {

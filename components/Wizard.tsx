@@ -8,7 +8,7 @@ import {
 } from "@/lib/damage";
 import { DefectGlyph, PhoneDiagram } from "./PhoneDiagram";
 
-type Model = { slug: string; name: string; generation: string; quotingEnabled: boolean; storage: number[]; colors: string[] };
+type Model = { slug: string; manufacturer?: string; name: string; generation: string; quotingEnabled: boolean; storage: number[]; colors: string[] };
 type Answers = {
   zip?: string;
   eligibility?: { sameDayEligible: boolean; city?: string } | null;
@@ -36,8 +36,29 @@ type Answers = {
 
 const gbLabel = (gb: number) => (gb >= 1024 ? `${gb / 1024}TB` : `${gb}GB`);
 
+/** Where to find things on each brand's phones. "Not sure" is always an answer, so these only need to help. */
+const HINTS = {
+  apple: {
+    noun: "iPhone", search: "Search, e.g. 14 Pro",
+    model: "Not sure? Settings → General → About shows the model name.",
+    storage: "Settings → General → About → Capacity",
+    lock: "Settings → General → About → Carrier Lock says ‘No SIM restrictions’ when it's unlocked.",
+    battery: "Settings → Battery → Battery Health. Your battery's tired? We get it.",
+    unlocked: "Bought unlocked (Apple, Best Buy unlocked…)",
+  },
+  samsung: {
+    noun: "Galaxy", search: "Search, e.g. S24 Ultra",
+    model: "Not sure? Settings → About phone shows the model name.",
+    storage: "Settings → Device care (or Battery and device care) → Storage",
+    lock: "Not sure? Pick “I'm not sure” and we'll check it at inspection.",
+    battery: "Samsung Members app → Diagnostics → Battery status. No percentage there? Pick “I'm not sure”.",
+    unlocked: "Bought unlocked (Samsung, Best Buy unlocked…)",
+  },
+} as const;
+const hintsFor = (manufacturer?: string) => HINTS[manufacturer === "samsung" ? "samsung" : "apple"];
+
 const CARRIERS: [string, string][] = [
-  ["UNLOCKED", "Bought unlocked (Apple, Best Buy unlocked…)"], ["ATT", "AT&T"], ["VERIZON", "Verizon"], ["TMOBILE", "T-Mobile"],
+  ["UNLOCKED", "Bought unlocked"], ["ATT", "AT&T"], ["VERIZON", "Verizon"], ["TMOBILE", "T-Mobile"],
   ["USCELLULAR", "US Cellular"], ["OTHER", "Another carrier"], ["UNKNOWN", "Not sure"],
 ];
 const BATTERY: [string, string][] = [
@@ -141,7 +162,7 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
     const m = models.find((x) => x.slug === initialModel);
     if (!m) return;
     const storageGb = initialStorage && m.storage.includes(initialStorage) ? initialStorage : undefined;
-    setA((prev) => ({ zip: prev.zip, category: "phone", manufacturer: "apple", modelSlug: m.slug, storageGb, zipLast: true }));
+    setA((prev) => ({ zip: prev.zip, category: "phone", manufacturer: m.manufacturer ?? "apple", modelSlug: m.slug, storageGb, zipLast: true }));
     setStep(storageGb ? "color" : "storage");
     router.replace("/sell", { scroll: false });
   }, [loaded, models, initialModel, initialStorage, router]);
@@ -175,12 +196,15 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
   };
   const back = () => { if (idx > 0) go(steps[idx - 1]); };
 
+  const h = hintsFor(a.manufacturer);
+  const hasSamsung = !!models?.some((m) => m.manufacturer === "samsung");
   const grouped = useMemo(() => {
-    const list = (models ?? []).filter((m) => m.name.toLowerCase().includes(filter.toLowerCase()));
+    const brand = a.manufacturer === "samsung" ? "samsung" : "apple";
+    const list = (models ?? []).filter((m) => (m.manufacturer ?? "apple") === brand && m.name.toLowerCase().includes(filter.toLowerCase()));
     const out = new Map<string, Model[]>();
     for (const m of list) out.set(m.generation, [...(out.get(m.generation) ?? []), m]);
     return [...out.entries()];
-  }, [models, filter]);
+  }, [models, filter, a.manufacturer]);
 
   const defects = a.defects ?? [];
   const damage = { defects, f: a.f ?? {} };
@@ -256,7 +280,7 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
         <section>
           <Heading focusKey={step} sub={a.zipLast ? undefined : a.eligibility?.sameDayEligible ? `Good news: same-day options may be available around ${a.eligibility.city}.` : "Mail-in is available for your ZIP."}>What are you selling?</Heading>
           <div className="mt-6 grid gap-3">
-            <Option title="Phone" sub="iPhones get an instant offer" selected={a.category === "phone"} onClick={() => nextStep({ category: "phone" })} />
+            <Option title="Phone" sub={hasSamsung ? "iPhones and Galaxy S phones get an instant offer" : "iPhones get an instant offer"} selected={a.category === "phone"} onClick={() => nextStep({ category: "phone" })} />
             {[["tablet", "Tablet"], ["watch", "Watch"], ["laptop", "Laptop"]].map(([v, l]) => (
               <Option key={v} title={l} sub="Human quote — we'll price it by hand" selected={a.category === v} onClick={() => set({ category: v })} />
             ))}
@@ -275,8 +299,11 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
         <section>
           <Heading focusKey={step}>Who made it?</Heading>
           <div className="mt-6 grid gap-3">
-            <Option title="Apple" sub="iPhone" selected={a.manufacturer === "apple"} onClick={() => nextStep({ manufacturer: "apple" })} />
-            <Option title="Someone else" sub="Samsung, Google, and friends — human quote for now" selected={a.manufacturer === "other"} onClick={() => set({ manufacturer: "other" })} />
+            <Option title="Apple" sub="iPhone" selected={a.manufacturer === "apple"} onClick={() => nextStep({ manufacturer: "apple", modelSlug: a.manufacturer === "apple" ? a.modelSlug : undefined })} />
+            {hasSamsung && (
+              <Option title="Samsung" sub="Galaxy S series (S21 and newer)" selected={a.manufacturer === "samsung"} onClick={() => nextStep({ manufacturer: "samsung", modelSlug: a.manufacturer === "samsung" ? a.modelSlug : undefined })} />
+            )}
+            <Option title="Someone else" sub={hasSamsung ? "Google, Motorola, other Galaxy models — human quote for now" : "Samsung, Google, and friends — human quote for now"} selected={a.manufacturer === "other"} onClick={() => set({ manufacturer: "other" })} />
           </div>
           {a.manufacturer === "other" && (
             <Link href="/contact?topic=other-phone" className="tap mt-6 inline-flex items-center rounded-full bg-forest px-5 font-bold text-lime">Request a manual quote</Link>
@@ -286,9 +313,9 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
 
       {step === "model" && (
         <section>
-          <Heading focusKey={step} sub="Not sure? Settings → General → About shows the model name.">Which iPhone?</Heading>
+          <Heading focusKey={step} sub={h.model}>Which {h.noun}?</Heading>
           <label htmlFor="mf" className="sr-only">Search models</label>
-          <input id="mf" type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search, e.g. 14 Pro"
+          <input id="mf" type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={h.search}
             className="mt-6 w-full rounded-2xl border-2 border-forest/20 bg-white px-4 py-3 text-lg outline-none focus:border-forest" />
           {!models && <div className="mt-6 space-y-2" aria-label="Loading phones">{[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-2xl bg-mist" />)}</div>}
           {models && models.length === 0 && (
@@ -297,7 +324,7 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
           <div className="mt-4 space-y-5">
             {grouped.map(([gen, list]) => (
               <div key={gen}>
-                <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-stone">{gen === "SE" ? "iPhone SE" : `iPhone ${gen} family`}</h2>
+                <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-stone">{gen === "SE" ? "iPhone SE" : `${h.noun} ${gen} family`}</h2>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {list.map((m) => (
                     <Option key={m.slug} title={m.name} selected={a.modelSlug === m.slug}
@@ -307,13 +334,13 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
               </div>
             ))}
           </div>
-          <p className="mt-6 text-sm text-ink/70">Don&rsquo;t see yours? <Link href="/contact?topic=other-iphone" className="font-bold text-forest underline">Get a human quote</Link> — we&rsquo;d rather price it by hand than guess.</p>
+          <p className="mt-6 text-sm text-ink/70">Don&rsquo;t see yours? <Link href={`/contact?topic=other-${a.manufacturer === "samsung" ? "galaxy" : "iphone"}`} className="font-bold text-forest underline">Get a human quote</Link> — we&rsquo;d rather price it by hand than guess.</p>
         </section>
       )}
 
       {step === "storage" && model && (
         <section>
-          <Heading focusKey={step} sub="Settings → General → About → Capacity">How much storage?</Heading>
+          <Heading focusKey={step} sub={h.storage}>How much storage?</Heading>
           <div className="mt-6 grid grid-cols-2 gap-3">
             {model.storage.map((gb) => <Option key={gb} title={gbLabel(gb)} selected={a.storageGb === gb} onClick={() => nextStep({ storageGb: gb })} />)}
           </div>
@@ -333,14 +360,14 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
         <section>
           <Heading focusKey={step} sub="Where it was originally bought or activated.">Which carrier did it come from?</Heading>
           <div className="mt-6 grid gap-3">
-            {CARRIERS.map(([v, l]) => <Option key={v} title={l} selected={a.originalCarrier === v} onClick={() => nextStep({ originalCarrier: v })} />)}
+            {CARRIERS.map(([v, l]) => <Option key={v} title={v === "UNLOCKED" ? h.unlocked : l} selected={a.originalCarrier === v} onClick={() => nextStep({ originalCarrier: v })} />)}
           </div>
         </section>
       )}
 
       {step === "lock" && (
         <section>
-          <Heading focusKey={step} sub="Settings → General → About → Carrier Lock says ‘No SIM restrictions’ when it's unlocked.">Is it unlocked now?</Heading>
+          <Heading focusKey={step} sub={h.lock}>Is it unlocked now?</Heading>
           <div className="mt-6 grid gap-3">
             <Option title="Yes, unlocked" sub="No SIM restrictions" selected={a.lockStatus === "UNLOCKED"} onClick={() => nextStep({ lockStatus: "UNLOCKED" })} />
             <Option title="Still locked to the carrier" selected={a.lockStatus === "LOCKED"} onClick={() => nextStep({ lockStatus: "LOCKED" })} />
@@ -363,7 +390,7 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
 
       {step === "battery" && (
         <section>
-          <Heading focusKey={step} sub="Settings → Battery → Battery Health. Your battery's tired? We get it.">What&rsquo;s the battery health?</Heading>
+          <Heading focusKey={step} sub={h.battery}>What&rsquo;s the battery health?</Heading>
           <div className="mt-6 grid grid-cols-2 gap-3">
             {BATTERY.map(([v, l]) => <Option key={v} title={l} selected={a.battery === v} onClick={() => nextStep({ battery: v })} />)}
           </div>
