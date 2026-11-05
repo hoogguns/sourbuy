@@ -1,6 +1,6 @@
 # BUILD_STATUS — Sour Buy
 
-_Last updated: 2026-11-04 · Iteration 3 (self-serve accept, damage diagram + photos, SEO pages, email, realtime, auto-deploy, mobile E2E)_
+_Last updated: 2026-11-05 · Iteration 3 (self-serve accept, damage diagram + photos, SEO pages, email, realtime, auto-deploy, mobile E2E)_
 
 Legend: ✅ Implemented and tested · 🟡 Implemented but not tested · 🔑 Blocked by credentials · 🔎 Blocked by missing research · ⬜ Not implemented
 
@@ -8,12 +8,11 @@ Legend: ✅ Implemented and tested · 🟡 Implemented but not tested · 🔑 Bl
 
 ## Verified so far
 
-- **Unit tests**: iteration 2's 46 plus 13 new ones (damage mapping, accept rules, payout-handle guard, email escaping, photo byte-sniffing) — the 13 new ones pass locally; CI runs the full set.
+- **Unit tests**: iteration 2's 46 plus 13 new ones (damage mapping, accept rules, payout-handle guard, email escaping, photo byte-sniffing), all passing in CI.
 - **Photo privacy pipeline**: checked locally with sharp — a 3000×2000 JPEG carrying GPS + camera EXIF and orientation 6 comes out as a 1333×2000 JPEG with **no EXIF** and the rotation baked in.
 - **Auto-deploy script**: simulated end-to-end (deploy, no-op tick, failed build leaves the live release untouched, failed health check rolls back, a known-bad commit isn't retried, next good commit goes live).
-- **Database (Supabase `sourbuy`)**: migrations 0001–0004 applied. **0005 is written but not yet applied** — it needs your approval (see blockers).
-- **CI on PR #4**: ❌ the `verify` job failed late in the run (63 s; passing runs take 68–86 s), so most likely a type error in the build or whole-repo type check. My changed files pass a local strict type check with stand-in types, and the E2E specs pass against real Playwright types, but the session can't read Actions logs or install Next/React/Postgres types, so the exact error is still unknown. **Do not merge until it's green.**
-- The new E2E job lives in `docs/ci.yml.txt` until it's copied into `.github/workflows/ci.yml` (the GitHub connector can't write workflow files).
+- **Database (Supabase `sourbuy`)**: migrations 0001–0004 applied. **0005 is written but not yet applied** (see blockers).
+- **CI on PR #4**: ✅ `verify` green (unit tests, seed, production build, whole-repo type check) after fixing a type error in the photo review page. The E2E job runs once `docs/ci.yml.txt` is copied into the workflow.
 
 ## Iteration 3 — what changed
 | Requirement | Status | Notes |
@@ -46,9 +45,9 @@ Legend: ✅ Implemented and tested · 🟡 Implemented but not tested · 🔑 Bl
 | Chat bubble drag-to-move | ⬜ |
 
 ## Deployment blockers (in order)
-1. 🔑 **Apply migration 0005** before merging (approve the Supabase prompt when I run it, or paste the file into the Supabase SQL editor). The new code reads its columns, so merging first would break admin and chat.
-2. 🔑 `IMEI_HASH_SECRET` in `~/sourbuy/.env.production` (online accept returns "not switched on yet" without it).
-3. 🔑 Copy `docs/ci.yml.txt` into `.github/workflows/ci.yml` to switch on the E2E job.
+1. 🔑 **Apply migration 0005** before merging (paste the file into the Supabase SQL editor). The new code reads its columns, so merging first would break admin and chat.
+2. 🔑 Copy `docs/ci.yml.txt` into `.github/workflows/ci.yml` to switch on the E2E job.
+3. 🔑 `IMEI_HASH_SECRET` in `~/sourbuy/.env.production` (online accept returns "not switched on yet" without it).
 4. 🔑 One-time on the server: `cd ~/sourbuy && git pull && bash scripts/deploy/install-autodeploy.sh`.
 5. 🔑 Optional, free: `SUPABASE_SECRET_KEY` (photos), `RESEND_API_KEY` + sourbuy.com DNS records (email), Resend as Supabase SMTP.
 6. 🔑 Payment provider + sales-tax handling before `PAYMENTS_ENABLED=true` (retail store).
