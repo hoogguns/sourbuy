@@ -7,13 +7,15 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      # No lockfile yet, so packages come fresh from the npm registry; one retry rides out a hiccup.
       - name: Install
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund || (sleep 20 && npm install --no-audit --no-fund)
       - name: Unit tests (pricing engine, catalog, territories, damage mapping, email, accept rules)
         run: npm test
       - name: Seed SQL generates
@@ -31,6 +33,7 @@ jobs:
   # built from the same migrations and seed as production.
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
@@ -51,13 +54,26 @@ jobs:
         with:
           node-version: 22
       - name: Install
-        run: npm install --no-audit --no-fund
+        run: npm install --no-audit --no-fund || (sleep 20 && npm install --no-audit --no-fund)
       - name: Database (migrations + seed + approved market values)
         run: bash scripts/ci-db.sh
       - name: Build
         run: npm run build
+      # Chromium is downloaded once per Playwright version and reused from the cache after that.
+      - name: Browser cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package.json') }}
+      # A stalled download gets 2 minutes, then a fresh try (3 tries in all).
       - name: Browser
-        run: npx playwright install --with-deps chromium
+        timeout-minutes: 8
+        run: |
+          for i in 1 2 3; do
+            timeout 120 npx playwright install --with-deps chromium && exit 0
+            echo "Browser download stalled; trying again ($i of 3)"
+          done
+          exit 1
       - name: End-to-end tests (320, 375, 390, 430, 768, 1440 px)
         run: npx playwright test
       - name: Report
