@@ -22,7 +22,7 @@ const faqs = [
   ["Which number should I compare with other buyers?", "Our standard mail-in offer. Same-day options cost us more to run, so they pay a little less — comparing a same-day price with someone else's mail-in price isn't apples to apples."],
   ["What if my phone turns out to be in better shape than I said?", "We'll raise your payout to match the grade we find, under the same pricing rules. If it's in worse shape, we'll show you exactly what changed before you decide."],
   ["Is same-day available where I live?", "Enter your ZIP when you start a quote. We currently cover approved ZIP codes from Logan to Provo plus Tooele, and we confirm a real time with you before you commit."],
-  ["What phones do you buy?", "iPhones from the 11 generation onward, plus SE and e models. Newer models whose details we haven't verified yet get a human quote instead of a guess."],
+  ["What phones do you buy?", "iPhones from the 11 generation onward (plus SE and e models), and Samsung Galaxy S phones from the S21 onward. Models whose details we haven't verified yet get a human quote instead of a guess."],
 ];
 
 export default function Home() {

@@ -2,13 +2,14 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { matchModels, type SearchableModel } from "@/lib/search";
+import { brandName, matchModels, type SearchableModel } from "@/lib/search";
 
 const gb = (n: number) => (n >= 1024 ? `${n / 1024}TB` : `${n}GB`);
 
 /**
  * "iPhone 16 p" → iPhone 16 Pro / 16 Pro Max / 16 Plus, each with storage chips that jump
  * straight to the color step of the quote. Only priced models are in the catalog feed.
+ * Each result shows its own maker (Apple iPhone…, Samsung Galaxy…).
  */
 export function ModelSearch({ label = "Know exactly what you have? Search it.", compact = false }: { label?: string; compact?: boolean }) {
   const router = useRouter();
@@ -33,7 +34,7 @@ export function ModelSearch({ label = "Know exactly what you have? Search it.", 
         autoComplete="off"
         spellCheck={false}
         value={q}
-        placeholder="e.g. iPhone 16 Pro"
+        placeholder="e.g. iPhone 16 Pro or Galaxy S24"
         aria-describedby={`${id}-count`}
         onChange={(e) => setQ(e.target.value)}
         onKeyDown={(e) => {
@@ -54,11 +55,11 @@ export function ModelSearch({ label = "Know exactly what you have? Search it.", 
                   if (e.key === "ArrowDown") { e.preventDefault(); focusRow(i + 1); }
                   if (e.key === "ArrowUp") { e.preventDefault(); if (i === 0) document.getElementById(`${id}-q`)?.focus(); else focusRow(i - 1); }
                 }}>
-                Apple {m.name}
+                {brandName(m.manufacturer)} {m.name}
               </Link>
               <div className="mt-1 flex flex-wrap gap-2">
                 {m.storage.map((s) => (
-                  <Link key={s} href={`/sell?model=${m.slug}&storage=${s}`} aria-label={`Apple ${m.name} ${gb(s)}`}
+                  <Link key={s} href={`/sell?model=${m.slug}&storage=${s}`} aria-label={`${brandName(m.manufacturer)} ${m.name} ${gb(s)}`}
                     className="tap inline-flex items-center rounded-full bg-mist px-3 text-sm font-semibold text-forest hover:bg-lime">
                     {gb(s)}
                   </Link>
