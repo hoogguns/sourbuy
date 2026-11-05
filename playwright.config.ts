@@ -1,0 +1,38 @@
+import { defineConfig } from "@playwright/test";
+
+/**
+ * Mobile-first end-to-end tests. Every project is Chromium with a phone viewport, touch and a phone
+ * user agent — one browser download instead of three, and it still catches what matters most here:
+ * layout overflow, tap targets that don't respond, and a journey that doesn't finish.
+ */
+const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+const phone = (width: number, height: number) => ({
+  browserName: "chromium" as const,
+  viewport: { width, height },
+  isMobile: true,
+  hasTouch: true,
+  deviceScaleFactor: 2,
+  userAgent: IPHONE_UA,
+});
+
+export default defineConfig({
+  testDir: "e2e",
+  timeout: 90_000,
+  expect: { timeout: 15_000 },
+  fullyParallel: false,
+  workers: 1,
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI ? [["github"], ["html", { open: "never" }]] : "list",
+  use: { baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000", trace: "retain-on-failure", screenshot: "only-on-failure" },
+  webServer: process.env.E2E_BASE_URL
+    ? undefined
+    : { command: "npm run start", url: "http://localhost:3000/api/health", reuseExistingServer: !process.env.CI, timeout: 120_000 },
+  projects: [
+    { name: "320", use: phone(320, 568) },
+    { name: "375", use: phone(375, 667) },
+    { name: "390", use: phone(390, 844) },
+    { name: "430", use: phone(430, 932) },
+    { name: "768", testMatch: /layout\.spec\.ts/, use: { browserName: "chromium", viewport: { width: 768, height: 1024 } } },
+    { name: "1440", testMatch: /layout\.spec\.ts/, use: { browserName: "chromium", viewport: { width: 1440, height: 900 } } },
+  ],
+});
