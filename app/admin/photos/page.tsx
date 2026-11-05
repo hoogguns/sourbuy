@@ -7,15 +7,18 @@ import { PhotoGrid, type AdminPhoto } from "@/components/admin/PhotoGrid";
 
 export const dynamic = "force-dynamic";
 
+type Row = AdminPhoto & { quote_id: string; quote_number: string; model: string | null };
+
 export default async function PhotoReviewPage({ searchParams }: { searchParams: Promise<{ ok?: string; err?: string; all?: string }> }) {
   await requireAdminPage();
   const sp = await searchParams;
-  const rows = await db()<(AdminPhoto & { quote_id: string; quote_number: string; model: string | null })[]>`
+  const rows = await db()<Row[]>`
     select p.id, p.kind, p.review_status, p.created_at, p.width, p.height, q.id quote_id, q.quote_number, q.inputs->>'model' model
     from app.photos p join app.quotes q on q.id = p.quote_id
     where ${sp.all ? true : false} or p.review_status = 'NEW'
     order by p.created_at desc limit 120`;
-  const byQuote = new Map<string, typeof rows>();
+  // A plain array type, not the database library's row-list type (spreading turns one into the other).
+  const byQuote = new Map<string, Row[]>();
   for (const r of rows) byQuote.set(r.quote_id, [...(byQuote.get(r.quote_id) ?? []), r]);
   const returnTo = sp.all ? "/admin/photos?all=1" : "/admin/photos";
 
