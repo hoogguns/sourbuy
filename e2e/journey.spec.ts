@@ -22,7 +22,8 @@ test("quote → accept → tracking, start to finish", async ({ page }) => {
 
   // Submitting with boxes unticked is refused, in plain English.
   await page.getByRole("button", { name: /^Accept \$/ }).click();
-  await expect(page.getByRole("alert")).toContainText("tick every box");
+  // Next.js adds its own hidden role="alert" route announcer, so pick ours by its text.
+  await expect(page.getByRole("alert").filter({ hasText: "tick every box" })).toBeVisible();
 
   for (const box of await page.locator('input[type="checkbox"][name^="a_"]').all()) await box.check();
   await expectNoHorizontalScroll(page);
@@ -49,14 +50,14 @@ test("cracked glass with a healthy display is priced as a glass repair", async (
   await crack.scrollIntoViewIfNeeded();
   await crack.check();
   for (const q of [/normal, clear image/, /touch work everywhere/]) {
-    await page.getByRole("group", { name: q }).getByRole("button", { name: "Yes" }).click();
+    await page.getByRole("group", { name: q }).getByRole("button", { name: "Yes", exact: true }).click();
   }
-  await page.getByRole("group", { name: /colored lines/ }).getByRole("button", { name: "No" }).click();
+  await page.getByRole("group", { name: /colored lines/ }).getByRole("button", { name: "No", exact: true }).click(); // exact: "No" is also inside "Not sure"
 
   // The diagram's region chips switch the checklist; picking the back shows back-glass options.
-  await page.getByRole("tab", { name: "Back" }).click();
+  await page.getByRole("tab", { name: "Back", exact: true }).click();
   await expect(page.getByRole("checkbox", { name: /Cracked back glass/ })).toBeVisible();
-  await expect(page.getByRole("tab", { name: /Screen/ })).toContainText("Screen");
+  await expect(page.getByRole("tab", { name: /^Screen/ })).toContainText("Screen");
 
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByRole("heading", { name: "Ready for your offer?" })).toBeVisible();
