@@ -53,5 +53,8 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   runtime: "nodejs",
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|icon|apple-touch-icon|og-image|manifest|robots.txt|sitemap.xml|.*\\.(?:png|svg|ico|jpg|webp)$).*)"],
+  // api/photos is skipped on purpose: passing a multipart upload through Node middleware leaves its body
+  // "disturbed", and the route then can't read it. Uploads need neither the store rewrite nor the
+  // auth-cookie refresh (they're authorised by the secret quote/tracking link).
+  matcher: ["/((?!_next/static|_next/image|api/photos|favicon.ico|icon|apple-touch-icon|og-image|manifest|robots.txt|sitemap.xml|.*\\.(?:png|svg|ico|jpg|webp)$).*)"],
 };
