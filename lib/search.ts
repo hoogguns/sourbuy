@@ -6,6 +6,15 @@ export interface SearchableModel {
   manufacturer?: string;
 }
 
+const BRANDS: Record<string, string> = { apple: "Apple", samsung: "Samsung" };
+
+/**
+ * The maker's name for display: "Apple" + "iPhone 16", "Samsung" + "Galaxy S24". Model names never include it,
+ * so anything that shows a full device name must use this rather than assume Apple.
+ */
+export const brandName = (manufacturer?: string) =>
+  BRANDS[manufacturer ?? "apple"] ?? (manufacturer ? manufacturer[0].toUpperCase() + manufacturer.slice(1) : "Apple");
+
 const norm = (s: string) =>
   s.toLowerCase().replace(/\+/g, " plus ").replace(/\(([^)]*)\)/g, " $1 ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 
@@ -23,7 +32,7 @@ export function matchModels<T extends SearchableModel>(models: T[], query: strin
   const compactQ = q.replace(/ /g, "");
   const scored: { m: T; score: number; i: number }[] = [];
   models.forEach((m, i) => {
-    const name = norm(`${m.manufacturer === "samsung" ? "samsung" : "apple"} ${m.name}`);
+    const name = norm(`${brandName(m.manufacturer)} ${m.name}`);
     const words = name.split(" ");
     const byWords = tokens.every((t) => words.some((w) => w.startsWith(t)));
     const compactName = name.replace(/ /g, "");
