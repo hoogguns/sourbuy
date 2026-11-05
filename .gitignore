@@ -4,8 +4,12 @@ out/
 *.tsbuildinfo
 .env
 .env.local
+.env.production
 # generated at build time (npm run icons / npm run seed:build)
 public/*.png
 public/favicon.ico
 public/brand/*.png
 supabase/seed/*.sql
+# playwright
+playwright-report/
+test-results/
