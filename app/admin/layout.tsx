@@ -21,6 +21,7 @@ const NAV: [string, string][] = [
   ["/admin/import", "Spreadsheets"],
   ["/admin/catalog", "Catalog"],
   ["/admin/settings", "Settings"],
+  ["/admin/helpers", "Helper keys"],
   ["/admin/audit", "Audit log"],
 ];
 

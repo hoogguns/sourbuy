@@ -517,6 +517,9 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
               <div key={k} className="flex justify-between gap-4 p-4"><dt className="text-stone">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>
             ))}
           </dl>
+          <p className="mt-4 text-sm text-stone">
+            By tapping &ldquo;Show my offer&rdquo; you agree to our <Link href="/terms" className="font-semibold text-forest underline">Terms</Link>, including no automated collection of our prices.
+          </p>
         </section>
       )}
 
