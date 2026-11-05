@@ -5,7 +5,9 @@ import { db } from "@/lib/db";
 import { sha256 } from "@/lib/security";
 import type { PricingResult } from "@/lib/pricing/types";
 import { CopyLink } from "@/components/CopyLink";
+import { PhotoUpload } from "@/components/PhotoUpload";
 import { getViewer } from "@/lib/auth";
+import { photosEnabled } from "@/lib/photos";
 import { saveQuoteToAccount } from "@/app/account/actions";
 
 export const dynamic = "force-dynamic";
@@ -15,9 +17,10 @@ const usd = (c: number) => `$${Math.round(c / 100).toLocaleString("en-US")}`;
 const gb = (n: number) => (n >= 1024 ? `${n / 1024}TB` : `${n}GB`);
 
 interface QuoteRow {
+  id: string;
   quote_number: string;
   status: string;
-  inputs: { model: string; storageGb: number; color: string; condition: string; battery: string; lockStatus: string; defects: string[] };
+  inputs: { model: string; storageGb: number; color: string; condition: string; battery: string; lockStatus: string; defects: string[]; financing?: string };
   snapshot: { result: PricingResult; eligibility: { city: string; area: string; bookingOpen: boolean } | null };
   standard_offer_cents: number | null;
   dropoff_offer_cents: number | null;
@@ -25,6 +28,8 @@ interface QuoteRow {
   created_at: Date;
   expires_at: Date;
   user_id: string | null;
+  open_txn: boolean;
+  photo_kinds: string[] | null;
 }
 
 export default async function QuotePage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ saved?: string }> }) {
@@ -32,8 +37,11 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   const { saved } = await searchParams;
   if (!/^[A-Za-z0-9_-]{30,80}$/.test(token)) notFound();
   const [q] = await db()<QuoteRow[]>`
-    select quote_number, status, inputs, snapshot, standard_offer_cents, dropoff_offer_cents, courier_offer_cents, created_at, expires_at, user_id
-    from app.quotes where access_token_hash = ${sha256(token)}`;
+    select q.id, q.quote_number, q.status, q.inputs, q.snapshot, q.standard_offer_cents, q.dropoff_offer_cents, q.courier_offer_cents,
+      q.created_at, q.expires_at, q.user_id,
+      exists (select 1 from app.transactions t where t.quote_id = q.id and t.status <> 'CANCELLED') open_txn,
+      (select array_agg(distinct p.kind) from app.photos p where p.quote_id = q.id) photo_kinds
+    from app.quotes q where q.access_token_hash = ${sha256(token)}`;
   if (!q) notFound();
   const viewer = await getViewer();
   const mine = !!q.user_id && q.user_id === viewer.userId;
@@ -42,6 +50,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
   const expired = new Date(q.expires_at).getTime() <= Date.now();
   const elig = q.snapshot.eligibility;
   const spec = `${q.inputs.model} · ${gb(q.inputs.storageGb)} · ${q.inputs.color}`;
+  const canAccept = r.status === "OK" && !expired && !q.open_txn && q.inputs.financing !== "RESTRICTED";
   const sameDay: { label: string; cents: number; pct: number; how: string }[] =
     r.status === "OK" && r.dropoffOfferCents !== null && r.courierOfferCents !== null && r.dropoffPct !== null && r.courierPct !== null
       ? [
@@ -55,6 +64,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
       <p className="text-sm font-semibold text-stone">Quote {q.quote_number}</p>
       <h1 className="mt-1 text-3xl font-extrabold tracking-tight text-forest sm:text-4xl">{spec}</h1>
       {expired && <p className="mt-4 rounded-xl bg-sour/10 p-3 font-semibold text-sour">This quote expired on {new Date(q.expires_at).toLocaleDateString("en-US")}. Start a new one for today&rsquo;s price.</p>}
+      {q.open_txn && <p className="mt-4 rounded-xl bg-lime/60 p-3 font-semibold text-forest">You&rsquo;ve accepted this offer. Your tracking link is in your confirmation email.</p>}
 
       {r.status === "OK" ? (
         <>
@@ -83,6 +93,11 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
                 Same-day around {elig.city}: {elig.bookingOpen ? "pick a time when you accept." : "we're not booking appointments yet — we'll confirm a real time with you before you commit."} Payout happens only after the
                 in-person inspection and once our payment provider confirms it.
               </p>
+            )}
+            {canAccept && (
+              <Link href={`/quote/${token}/accept`} className="tap flex w-full items-center justify-center rounded-full bg-lime px-6 py-4 text-lg font-extrabold text-forest ring-2 ring-forest">
+                Accept this offer
+              </Link>
             )}
           </div>
 
@@ -121,10 +136,14 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
         Issued {new Date(q.created_at).toLocaleString("en-US", { timeZone: "America/Denver" })} · valid until {new Date(q.expires_at).toLocaleDateString("en-US", { timeZone: "America/Denver" })} · final price confirmed at inspection.
       </p>
 
-      <div className="mt-8 grid gap-3">
-        <div className="rounded-2xl border-2 border-dashed border-forest/30 p-4 text-sm text-ink/80">
-          <span className="font-bold text-forest">Accepting online opens soon.</span> Want it gone now? <Link className="font-bold underline" href={`/contact?ref=${q.quote_number}`}>Send us your quote number</Link> and we&rsquo;ll walk you through it personally.
+      {photosEnabled() && !expired && (
+        <div className="mt-8">
+          <PhotoUpload token={token} scope="quote" existing={q.photo_kinds ?? []}
+            title={r.status === "OK" ? "Add photos (optional)" : "Add photos so we can price it by hand"} />
         </div>
+      )}
+
+      <div className="mt-8 grid gap-3">
         <Link href="/sell" className="tap inline-flex items-center justify-center rounded-full border-2 border-forest px-5 font-bold text-forest">Change device details</Link>
         <CopyLink />
         {mine || saved ? (
@@ -136,7 +155,7 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
             </button>
           </form>
         ) : null}
-        {r.status === "OK" && !expired && (
+        {r.status === "OK" && !expired && !q.open_txn && (
           <Link href={`/challenge/${token}`} className="tap inline-flex items-center justify-center rounded-full bg-lemon px-5 py-3 text-center font-bold text-forest">
             I think you&rsquo;re trying to rip me off. The other guys offered more.
           </Link>
