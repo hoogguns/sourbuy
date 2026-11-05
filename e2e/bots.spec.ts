@@ -38,6 +38,18 @@ test("scripting tools are refused on the APIs, in JSON the wizard can show", asy
   expect((await request.get("/api/health", { headers: { "user-agent": "curl/8.4.0" } })).status()).toBe(200);
 });
 
+test("quotes are capped per address: the 8th in ten minutes is refused, someone else is unaffected", async ({ request, baseURL }, info) => {
+  test.skip(info.project.name !== "390", "runs once");
+  const visitor = { "x-forwarded-for": ip(), "user-agent": IPHONE_UA, origin: baseURL! };
+  // The caps are checked before the request is read, so empty bodies count just like real quotes.
+  for (let i = 1; i <= 7; i++) expect((await request.post("/api/quote", { headers: visitor, data: {} })).status(), `quote ${i}`).toBe(400);
+  const eighth = await request.post("/api/quote", { headers: visitor, data: {} });
+  expect(eighth.status()).toBe(429);
+  expect(Number(eighth.headers()["retry-after"])).toBeGreaterThan(0);
+  expect((await eighth.json()).error).toContain("quotes");
+  expect((await request.post("/api/quote", { headers: { ...visitor, "x-forwarded-for": "203.0.113.77" }, data: {} })).status()).toBe(400);
+});
+
 test("the terms spell out the no-scraping rule", async ({ page }, info) => {
   test.skip(info.project.name !== "390", "runs once");
   await page.goto("/terms");

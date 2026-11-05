@@ -1,7 +1,8 @@
 import { transaction } from "@/lib/db";
 import { loadPricingContext, loadTerritories, resolveDevice } from "@/lib/data";
 import { calculateQuote, quoteExpiresAt } from "@/lib/pricing/engine";
-import { isSameOrigin, json, newReference, newSecret, rateLimit, sha256 } from "@/lib/security";
+import { clientIp, isSameOrigin, json, newReference, newSecret, rateLimit, sha256 } from "@/lib/security";
+import { isLoopback } from "@/lib/bot-guard";
 import { checkEligibility } from "@/lib/territory";
 import { quoteRequestSchema } from "@/lib/validation";
 import { getViewer } from "@/lib/auth";
@@ -9,15 +10,18 @@ import { getViewer } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 /**
- * How many quotes one IP address may create. A person comparing a few phones and conditions uses a handful;
- * collecting our price list takes hundreds. The short window stops floods, the day cap stops slow, patient
- * collection. (Mobile carriers share addresses between customers, so the caps stay well above real use.)
+ * How many quotes one IP address may create. Every quote counts, even the same phone asked twice. Someone
+ * selling a phone needs a few; collecting our price list takes hundreds, so these stop that cold.
+ * Not counted: requests from the box itself (tests, health checks) and the signed-in admin.
  */
 const QUOTE_CAPS: [bucket: string, limit: number, windowSeconds: number, message: string][] = [
-  ["quote", 30, 600, "Slow down a little — try again in a few minutes."],
-  ["quote-hour", 60, 3600, "That's a lot of quotes in one hour. Try again a bit later."],
-  ["quote-day", 150, 86400, "That's a lot of quotes for one day. Selling several phones? Contact us for a bulk offer."],
+  ["quote", 7, 600, "That's a lot of quotes in a few minutes. Take a breather and try again shortly."],
+  ["quote-hour", 12, 3600, "That's a lot of quotes for one hour. Try again a little later."],
+  ["quote-day", 15, 86400, "That's the most quotes we give out in a day. Selling several phones? Contact us and we'll price them together."],
 ];
+
+/** Seconds until a fixed window (aligned like app.rate_limits, from the epoch) starts over. */
+const untilWindowEnds = (windowSeconds: number) => Math.max(1, Math.ceil(windowSeconds - ((Date.now() / 1000) % windowSeconds)));
 
 /**
  * The browser sends only what the customer declared. Every number is computed
@@ -25,8 +29,12 @@ const QUOTE_CAPS: [bucket: string, limit: number, windowSeconds: number, message
  */
 export async function POST(req: Request) {
   if (!isSameOrigin(req)) return json({ error: "Bad origin" }, 403);
-  for (const [bucket, limit, windowSeconds, message] of QUOTE_CAPS) {
-    if (!(await rateLimit(bucket, req, limit, windowSeconds))) return json({ error: message }, 429, { "retry-after": String(Math.min(windowSeconds, 3600)) });
+  const viewer = await getViewer();
+  const ip = clientIp(req);
+  if (!viewer.isAdmin && ip !== "unknown" && !isLoopback(ip)) {
+    for (const [bucket, limit, windowSeconds, message] of QUOTE_CAPS) {
+      if (!(await rateLimit(bucket, req, limit, windowSeconds))) return json({ error: message }, 429, { "retry-after": String(untilWindowEnds(windowSeconds)) });
+    }
   }
 
   const parsed = quoteRequestSchema.safeParse(await req.json().catch(() => null));
@@ -68,7 +76,6 @@ export async function POST(req: Request) {
     calculatedAt: createdAt.toISOString(),
   };
 
-  const viewer = await getViewer();
   await transaction(async (tx) => {
     const [row] = await tx<{ id: string }[]>`
       insert into app.quotes (quote_number, access_token_hash, rule_set_id, model_id, sku_id, status, inputs, snapshot,
