@@ -1,32 +1,43 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useDoorbell } from "@/lib/doorbell";
 
-type Me = { signedIn: boolean; isAdmin?: boolean; adminMode?: boolean; alerts?: number };
+type Me = { signedIn: boolean; isAdmin?: boolean; adminMode?: boolean; alerts?: number; rt?: string };
 
-/** Header account link. In admin mode it also shows the urgent-notification badge, polled every 20s. */
+/**
+ * Header account link. In admin mode it also shows the urgent-notification badge: instant through the
+ * realtime doorbell, with slow polling as a safety net in case the websocket drops.
+ */
 export function AccountMenu() {
   const [me, setMe] = useState<Me | null>(null);
   const pathname = usePathname();
+  const liveRef = useRef(false);
+
+  const load = useCallback(async () => {
+    try {
+      const r = await fetch("/api/me", { cache: "no-store" });
+      setMe(await r.json());
+    } catch {
+      /* offline: keep the last state */
+    }
+  }, []);
+
+  const live = useDoorbell(me?.adminMode ? me.rt : null, load);
+  liveRef.current = live;
+
+  useEffect(() => { load(); }, [pathname, load]);
 
   useEffect(() => {
-    let stop = false;
+    if (!me?.adminMode) return;
     let timer: number | undefined;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/me", { cache: "no-store" });
-        const d: Me = await r.json();
-        if (stop) return;
-        setMe(d);
-        if (d.adminMode) timer = window.setTimeout(load, document.hidden ? 60_000 : 20_000);
-      } catch {
-        /* offline: keep the last state */
-      }
+    const tick = () => {
+      timer = window.setTimeout(async () => { if (!document.hidden) await load(); tick(); }, liveRef.current ? 120_000 : document.hidden ? 60_000 : 20_000);
     };
-    load();
-    return () => { stop = true; window.clearTimeout(timer); };
-  }, [pathname]);
+    tick();
+    return () => window.clearTimeout(timer);
+  }, [me?.adminMode, load]);
 
   if (!me) return <span className="inline-block w-11" aria-hidden />;
   if (!me.signedIn)
