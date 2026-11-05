@@ -11,7 +11,7 @@ export type RegionId = "front" | "faceid" | "back" | "cameras" | "left" | "right
 
 export const REGIONS: { id: RegionId; label: string; hint: string }[] = [
   { id: "front", label: "Screen", hint: "Glass and display" },
-  { id: "faceid", label: "Top of screen", hint: "Face ID, earpiece, front camera" },
+  { id: "faceid", label: "Top of screen", hint: "Face ID or face unlock, earpiece, front camera" },
   { id: "back", label: "Back", hint: "Back glass" },
   { id: "cameras", label: "Cameras", hint: "Lenses and camera bump" },
   { id: "left", label: "Left side", hint: "Volume and action buttons" },
@@ -33,7 +33,7 @@ export const UI_DEFECTS: Record<UiDefect, { label: string; sub?: string }> = {
   FRONT_GLASS_CRACKED: { label: "Cracked screen glass", sub: "Any crack, even a tiny one in the corner" },
   FRONT_GLASS_SCRATCHES: { label: "Scratches on the screen", sub: "You can feel or clearly see them" },
   DISPLAY_PROBLEM: { label: "Screen looks wrong (no crack)", sub: "Lines, spots, odd colors, burn-in, touch trouble" },
-  FACE_ID_FAILURE: { label: "Face ID doesn't work", sub: "Or the front camera / earpiece is broken" },
+  FACE_ID_FAILURE: { label: "Face ID / face unlock doesn't work", sub: "Or the front camera / earpiece is broken" },
   BACK_GLASS_CRACKED: { label: "Cracked back glass" },
   CAMERA_LENS_CRACKED: { label: "Cracked camera lens", sub: "The glass over a lens" },
   CAMERA_FAILURE: { label: "Camera doesn't work right", sub: "Blurry, black, shaky or won't focus" },
@@ -77,7 +77,7 @@ export const FOLLOW_UPS: Partial<Record<UiDefect, FollowUp[]>> = {
     { key: "crack.display", label: "Does the display show a normal, clear image?" },
     { key: "crack.touch", label: "Does touch work everywhere on the screen?" },
     { key: "crack.marks", label: "Any colored lines, black spots or odd colors?" },
-    { key: "crack.faceid", label: "Does Face ID still work? (Not sure is fine, or if yours has a home button.)" },
+    { key: "crack.faceid", label: "Does Face ID or face unlock still work? (Not sure is fine, or if yours has a home button.)" },
     { key: "crack.lifting", label: "Is the glass lifting or separating from the frame?" },
   ],
   BACK_GLASS_CRACKED: [

@@ -6,6 +6,8 @@ import type { Adjustment, DefectDef, PricingContext, RepairRule, ResaleBasis, Ru
 
 export interface CatalogModel {
   slug: string;
+  /** "apple" or "samsung" (optional so older callers that build these by hand still type-check) */
+  manufacturer?: string;
   name: string;
   generation: string;
   quotingEnabled: boolean;
@@ -40,19 +42,21 @@ async function loadCatalogFresh(): Promise<CatalogModel[]> {
   const sql = db();
   const requireApproved = await getSetting<boolean>("require_approved_resale_basis", true);
   const statuses = requireApproved ? ["APPROVED"] : ["APPROVED", "PENDING_REVIEW"];
-  const rows = await sql<{ slug: string; name: string; generation: string; quoting_enabled: boolean; storage: number[] | null; colors: string[] | null }[]>`
-    select m.slug, m.name, m.generation, m.quoting_enabled,
+  const rows = await sql<{ slug: string; manufacturer: string; name: string; generation: string; quoting_enabled: boolean; storage: number[] | null; colors: string[] | null }[]>`
+    select m.slug, mf.slug manufacturer, m.name, m.generation, m.quoting_enabled,
       (select array_agg(s.capacity_gb order by s.capacity_gb) from app.model_storage s
         where s.model_id = m.id and exists (
           select 1 from app.resale_basis b where b.model_id = m.id and (b.storage_id = s.id or b.storage_id is null)
             and b.status = any(${statuses}))) storage,
       (select array_agg(name order by sort) from app.model_colors where model_id = m.id) colors
     from app.device_models m
+    join app.manufacturers mf on mf.id = m.manufacturer_id
     where m.quoting_enabled
     order by m.release_date desc nulls first, m.name desc`;
   return rows
     .map((r) => ({
       slug: r.slug,
+      manufacturer: r.manufacturer,
       name: r.name,
       generation: r.generation,
       quotingEnabled: r.quoting_enabled,
