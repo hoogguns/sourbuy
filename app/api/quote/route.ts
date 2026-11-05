@@ -9,12 +9,25 @@ import { getViewer } from "@/lib/auth";
 export const dynamic = "force-dynamic";
 
 /**
+ * How many quotes one IP address may create. A person comparing a few phones and conditions uses a handful;
+ * collecting our price list takes hundreds. The short window stops floods, the day cap stops slow, patient
+ * collection. (Mobile carriers share addresses between customers, so the caps stay well above real use.)
+ */
+const QUOTE_CAPS: [bucket: string, limit: number, windowSeconds: number, message: string][] = [
+  ["quote", 30, 600, "Slow down a little — try again in a few minutes."],
+  ["quote-hour", 60, 3600, "That's a lot of quotes in one hour. Try again a bit later."],
+  ["quote-day", 150, 86400, "That's a lot of quotes for one day. Selling several phones? Contact us for a bulk offer."],
+];
+
+/**
  * The browser sends only what the customer declared. Every number is computed
  * here from database rules, then frozen into an immutable quote record.
  */
 export async function POST(req: Request) {
   if (!isSameOrigin(req)) return json({ error: "Bad origin" }, 403);
-  if (!(await rateLimit("quote", req, 30, 600))) return json({ error: "Slow down a little — try again in a few minutes." }, 429);
+  for (const [bucket, limit, windowSeconds, message] of QUOTE_CAPS) {
+    if (!(await rateLimit(bucket, req, limit, windowSeconds))) return json({ error: message }, 429, { "retry-after": String(Math.min(windowSeconds, 3600)) });
+  }
 
   const parsed = quoteRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return json({ error: "Some answers look off.", issues: parsed.error.flatten().fieldErrors }, 400);
