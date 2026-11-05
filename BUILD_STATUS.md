@@ -1,6 +1,6 @@
 # BUILD_STATUS — Sour Buy
 
-_Last updated: 2026-11-03 · Iteration 2 (pricing v2, accounts, admin, hidden store, telemetry)_
+_Last updated: 2026-11-04 · Iteration 3 (self-serve accept, damage diagram + photos, SEO pages, email, realtime, auto-deploy, mobile E2E)_
 
 Legend: ✅ Implemented and tested · 🟡 Implemented but not tested · 🔑 Blocked by credentials · 🔎 Blocked by missing research · ⬜ Not implemented
 
@@ -8,53 +8,48 @@ Legend: ✅ Implemented and tested · 🟡 Implemented but not tested · 🔑 Bl
 
 ## Verified so far
 
-- **46/46 unit tests pass** (`npm test`). They cover the pricing engine (v1 cost-plus and v2 market-percent), $X9 retail rounding, CSV parsing, the admin pricing form, the spreadsheet import preview, model search, open-redirect protection, telemetry redaction/consent, catalog integrity and territories.
-- **Database (Supabase `sourbuy`)**: migrations 0001–0003 applied.
-  - Catalog: 34 models and 475 SKUs.
-  - Rule set v2 is published (mail-in −20%, drop-off −33%, courier −38% of market) and v1 is retired.
-  - Market values: Brandon approved the spot-check on 2026-11-03, so 94 market values are live (31 models). 7 are held back for manual pricing: 11 Pro 256/512GB, 13 Pro 1TB, 14 Plus 512GB (cheaper than a smaller tier on Swappa) and 18 Pro, 18 Pro Max, Duo (model-wide average only). 94 retail list prices are seeded (Swappa rounded to the nearest $X9). SQL `round_to_x9` matches the TypeScript version.
-- **CI is green on PR #2**: unit tests, seed generation, `next build` and a whole-repo typecheck all pass.
+- **Unit tests**: iteration 2's 46 plus 13 new ones (damage mapping, accept rules, payout-handle guard, email escaping, photo byte-sniffing) — the 13 new ones pass locally; CI runs the full set.
+- **Photo privacy pipeline**: checked locally with sharp — a 3000×2000 JPEG carrying GPS + camera EXIF and orientation 6 comes out as a 1333×2000 JPEG with **no EXIF** and the rotation baked in.
+- **Auto-deploy script**: simulated end-to-end (deploy, no-op tick, failed build leaves the live release untouched, failed health check rolls back, a known-bad commit isn't retried, next good commit goes live).
+- **Database (Supabase `sourbuy`)**: migrations 0001–0004 applied. **0005 is written but not yet applied** — it needs your approval (see blockers).
+- **CI on PR #4**: ❌ the `verify` job failed late in the run (63 s; passing runs take 68–86 s), so most likely a type error in the build or whole-repo type check. My changed files pass a local strict type check with stand-in types, and the E2E specs pass against real Playwright types, but the session can't read Actions logs or install Next/React/Postgres types, so the exact error is still unknown. **Do not merge until it's green.**
+- The new E2E job lives in `docs/ci.yml.txt` until it's copied into `.github/workflows/ci.yml` (the GitHub connector can't write workflow files).
 
-## Iteration 2 — what changed
+## Iteration 3 — what changed
 | Requirement | Status | Notes |
 |---|---|---|
-| Buyback offers derived from Swappa, not copied | ✅ | Each method sits a fixed % below market value. Repairs, battery and carrier-lock deductions still come off. There's also a $25 minimum margin and a $5 minimum offer. |
-| Spot-check, then publish all prices | 🟡 | `/admin/pricing/spot-check` shows 8 sample prices, then either "All good — publish" or "review all". Anomalous tiers and model-wide guesses never bulk-publish. |
-| Unpriced items hidden from customers | 🟡 | The wizard and search list only models/storage sizes with an approved market value. The store lists only phones with a price. |
-| Admin edits offer %s, condition, battery, lock, repair costs without code | 🟡 | Draft → preview (live vs draft) → publish. Published versions stay immutable. |
-| Retail store at Swappa ×$X9 | 🟡 | List prices can be refreshed from the market. Hand-set prices are protected unless "include hand-set prices" is ticked. |
-| Retail store hidden | 🟡 | Reachable only via the secret `RETAIL_PATH`. A direct `/store-internal` hit gets a 404. Responses send `X-Robots-Tag: noindex` plus meta robots. The store isn't in robots.txt or the sitemap, and no link points to it. |
-| Cart + checkout, payments off | 🟡 | Every order is a `TEST_NO_PAYMENT` order: no charge, and the phones stay available. The DB forbids marking a test order paid. |
-| Change prices one by one or in bulk via spreadsheet | 🟡 | Download the current sheet, edit it, upload, preview every change, then apply. Covers store list prices, per-phone overrides and buyback market values. Every change is recorded in history. |
-| Inventory tracking | 🟡 | One row per phone: status flow, cost, repair cost, margin, location, and IMEI stored as a keyed hash plus the last 4 digits. |
-| Order search & updates | 🟡 | Buyback orders (created from a quote) and store orders. "Paid" can't be set by hand. |
-| Customer accounts (email magic link) | 🟡 | `/login`, `/account` (my quotes, my orders), "save this quote". |
-| Admin-mode toggle, Brandon only | 🟡 | Requires an allow-listed UID in `app.admin_users` plus a TOTP code each session. Non-admins get 404 on `/admin`. |
-| Live visitors, visit history, pages visited | 🟡 | Consent banner (Accept / Reject / Customize) and a 15 s heartbeat. Paths are stored with secret tokens redacted. No fingerprinting, keystrokes or replays. |
-| Admin-initiated chat bubble | 🟡 | Only to live visitors who opted in. Floats gently, pauses on hover, honours reduced motion. Dismissing it pops the bubble, and the visitor can reply. Not draggable yet. |
-| Red pulsing alerts for challenges / replies | 🟡 | In the header and admin nav, polled every 20 s (not websockets). Respects reduced motion. |
-| Customer tracking page for buyback orders | 🟡 | `/track/<secret>`. "Paid" is shown only after the payout provider confirms. |
-| Predictive model search ("iPhone 16 p") | ✅ / 🟡 | Matching is unit-tested. Storage chips jump straight to the color step, and the ZIP is asked at the end. |
-| Settings editor, catalog toggles, research queue, audit log | 🟡 | All in admin. |
+| Customer self-serve "accept offer" | 🟡 | Accept button on the quote → method, contact, IMEI (Luhn-checked, stored as keyed hash + last 4), PayPal/Venmo/Zelle handle, six required boxes (owner, not lost/stolen, paid off, Activation Lock off, erased, honest). Creates the order, emails the tracking link, alerts admin. DB enforces one open order per quote; idempotency key blocks double taps; an IMEI already in an open order is refused. Rules unit-tested; full journey covered by E2E once the job is on. |
+| Lost/stolen, financing, Activation Lock, ownership checks before a transaction | 🟡 | Customer attestations recorded with a timestamp. No third-party IMEI blacklist lookup yet (paid APIs). |
+| Interactive phone diagram with selectable regions | 🟡 | Original SVG: front, top of screen (Face ID), back, cameras, left, right, top, bottom, inside. Every region is also a labelled chip for keyboard and screen-reader users. Regions with a problem turn red. |
+| Conditional follow-up questions, "I'm not sure" | ✅ / 🟡 | Cracked glass → display / touch / marks / Face ID / lifting; back glass → severity / camera area; won't turn on → signs / charging / water; no service → lock / No SIM / blocked IMEI. Mapping to engine codes is unit-tested; "Not sure" is priced conservatively, never refused. |
+| Defect illustrations | 🟡 | One original glyph per defect type. |
+| Guided photo upload | 🟡 | Six slots on the quote and tracking pages. Browser shrinks to JPEG; server checks the bytes (not the name), re-encodes (EXIF/GPS gone), stores in the private `device-photos` bucket. 12 per phone, 8 MB each. Needs `SUPABASE_SECRET_KEY`; hidden until then. |
+| Admin photo reviews | 🟡 | New **Photos** tab + a photo grid on each quote. Images stream through an admin-only route; no public or signed URLs. Mark "looks right" or "flag". |
+| Email notifications | 🔑 | Order accepted (with tracking link), status updates (checkbox to skip), price-challenge replies, admin alerts for new orders and challenges. Without `RESEND_API_KEY` everything still works and emails are logged as skipped. The log keeps a hash of the address, never the body. |
+| Magic links at volume | 🔑 | Point Supabase Auth SMTP at Resend (settings in docs/OPERATIONS.md). |
+| Realtime alerts and chat | 🟡 | "Doorbell" pattern: DB triggers call `realtime.send` with an empty payload on a random 128-bit topic; browsers then refetch from our own authenticated APIs. Header badge, admin pages and the visitor chat bubble update instantly. Polling stays on as a slower fallback. |
+| SEO landing pages | 🟡 | 11 new pages: sell my iPhone, sell a cracked iPhone, iPhone buyback, how we calculate offers, broken iPhone value, battery health, and Ogden / Salt Lake City / Provo / Logan / Tooele (real ZIP lists and meet-point status, no invented claims). "How we grade phones" and "Same-day buyback Utah" redirect to the existing pages instead of duplicating them. FAQ, Service and Breadcrumb structured data; related links; sitemap priorities. E2E checks one h1, description, canonical, valid JSON-LD and unique titles. |
+| Loading speed | 🟡 | Skeleton screens on sell, quote, accept, track and admin; phone list cached in memory for 60 s (cleared when you change the catalog). |
+| Auto-deploy on merge | ✅ (simulated) / 🔑 | Pull-based systemd timer on the Lightsail box: build beside the live release, swap, health-check, roll back on failure. Needs a one-time `install-autodeploy.sh` run on the server. |
+| E2E tests on mobile viewports | 🟡 | Playwright at 320/375/390/430 px (journey, damage diagram, accept, tracking, overflow, 44 px tap targets) and 768/1440 px (layout). Runs against a throwaway Postgres built from the migrations + seed. Becomes ✅ once the workflow is copied in and goes green. |
 
-## Still open (unchanged from iteration 1 unless noted)
+## Still open
 | Requirement | Status |
 |---|---|
-| Interactive phone diagram, defect illustrations, guided photo upload | ⬜ |
 | Courier scheduling + inspection app | ⬜ (tables ready) |
-| Customer self-serve "accept offer" (today: admin creates the order from the quote) | ⬜ |
-| Email notifications (challenge replies, magic links at volume) | 🔑 needs SMTP / Resend |
-| 12 remaining SEO landing pages | ⬜ |
-| Supabase Realtime for alerts/chat (polling today) | ⬜ |
-| E2E tests on mobile viewports | ⬜ |
+| Prepaid shipping labels (today: bought by hand, e.g. Pirate Ship) | ⬜ |
+| Payout provider + "Paid" confirmation webhook | 🔑 |
+| IMEI blacklist / carrier-block lookup | 🔑 paid API |
+| Retention cleanup job (drafts, contacts, photos, email log, sessions) | ⬜ |
 | Repair costs validated against real repairs | 🔎 all 20 rules are estimates |
 | iPhone 11–17 facts confirmed against Apple | 🔎 research queue in admin |
+| Chat bubble drag-to-move | ⬜ |
 
-## Deployment blockers
-1. 🔑 `DATABASE_URL` (Supabase DB password) on Render.
-2. 🔑 Supabase Auth → URL configuration: Site URL = the Render URL; add `<site>/auth/callback` to Redirect URLs.
-3. 🔑 After Brandon's first sign-in, his auth UID goes into `app.admin_users` (one SQL insert).
-4. 🔑 `RETAIL_PATH` set in Render (kept out of git). `IMEI_HASH_SECRET` is auto-generated by the blueprint.
-5. 🔑 SMTP provider for magic-link email beyond Supabase's built-in low rate limit.
-6. 🔑 Payment provider + sales-tax handling before `PAYMENTS_ENABLED=true`.
-7. 🔎 Set market values for the 7 held-back storage sizes (admin → Spot-check) if you want them quotable.
+## Deployment blockers (in order)
+1. 🔑 **Apply migration 0005** before merging (approve the Supabase prompt when I run it, or paste the file into the Supabase SQL editor). The new code reads its columns, so merging first would break admin and chat.
+2. 🔑 `IMEI_HASH_SECRET` in `~/sourbuy/.env.production` (online accept returns "not switched on yet" without it).
+3. 🔑 Copy `docs/ci.yml.txt` into `.github/workflows/ci.yml` to switch on the E2E job.
+4. 🔑 One-time on the server: `cd ~/sourbuy && git pull && bash scripts/deploy/install-autodeploy.sh`.
+5. 🔑 Optional, free: `SUPABASE_SECRET_KEY` (photos), `RESEND_API_KEY` + sourbuy.com DNS records (email), Resend as Supabase SMTP.
+6. 🔑 Payment provider + sales-tax handling before `PAYMENTS_ENABLED=true` (retail store).
+7. 🔎 Market values for the 7 held-back storage sizes (admin → Spot-check) if you want them quotable.
