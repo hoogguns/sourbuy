@@ -14,7 +14,7 @@ jobs:
           node-version: 22
       - name: Install
         run: npm install --no-audit --no-fund
-      - name: Unit tests (pricing engine, catalog, territories)
+      - name: Unit tests (pricing engine, catalog, territories, damage mapping, email, accept rules)
         run: npm test
       - name: Seed SQL generates
         run: npm run seed:build
@@ -22,7 +22,50 @@ jobs:
         run: npm run build
         env:
           NEXT_PUBLIC_SITE_URL: https://sourbuy.example
-      - name: Type check (whole repo, incl. scripts and tests)
+      - name: Type check (whole repo, incl. scripts, tests and e2e)
         run: npm run typecheck
       - name: Dependency audit (report only)
         run: npm audit --omit=dev --audit-level=high || true
+
+  # The whole customer journey on real phone-sized screens, against a throwaway Postgres
+  # built from the same migrations and seed as production.
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      IMEI_HASH_SECRET: ci-only-imei-secret-not-used-anywhere-else
+      CI: "true"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install
+        run: npm install --no-audit --no-fund
+      - name: Database (migrations + seed + approved market values)
+        run: bash scripts/ci-db.sh
+      - name: Build
+        run: npm run build
+      - name: Browser
+        run: npx playwright install --with-deps chromium
+      - name: End-to-end tests (320, 375, 390, 430, 768, 1440 px)
+        run: npx playwright test
+      - name: Report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report
+            test-results
+          retention-days: 7

@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { ATTESTATIONS } from "./accept-copy";
+
+export { ATTESTATIONS, PAYOUT_METHODS } from "./accept-copy";
 
 export const CARRIER_CODES = ["UNLOCKED", "ATT", "VERIZON", "TMOBILE", "USCELLULAR", "OTHER", "UNKNOWN"] as const;
 
@@ -13,7 +16,7 @@ export const quoteRequestSchema = z.object({
   battery: z.enum(["BELOW_85", "85_89", "90_93", "94_95", "96_99", "100", "UNKNOWN"]),
   condition: z.enum(["EXCELLENT", "GREAT", "GOOD", "FAIR"]),
   defects: z.array(z.string().regex(/^[A-Z_]{3,40}$/)).max(25).default([]),
-  followUps: z.record(z.string().max(40), z.string().max(40)).default({}),
+  followUps: z.record(z.string().max(40), z.string().max(40)).refine((o) => Object.keys(o).length <= 30, "Too many answers").default({}),
 });
 export type QuoteRequest = z.infer<typeof quoteRequestSchema>;
 
@@ -37,3 +40,28 @@ export const challengeSchema = z
   })
   .refine((v) => v.contactMethod !== "EMAIL" || !!v.email, { message: "Add an email so we can reply", path: ["email"] })
   .refine((v) => !["SMS", "PHONE"].includes(v.contactMethod) || !!v.phone, { message: "Add a phone number so we can reply", path: ["phone"] });
+
+export const acceptSchema = z
+  .object({
+    token: z.string().regex(/^[A-Za-z0-9_-]{30,80}$/),
+    method: z.enum(["MAIL_IN", "DROPOFF", "COURIER"]),
+    name: z.string().trim().min(2, "Add your name").max(120),
+    email: z.string().trim().email("That email doesn't look right").max(200),
+    phone: z.string().trim().regex(/^[0-9+()\-.\s]{7,20}$/, "That phone number doesn't look right").optional().or(z.literal("")),
+    imei: z.string().trim().regex(/^[\d\s-]{15,20}$/, "IMEI is 15 digits"),
+    payoutMethod: z.enum(["PAYPAL", "VENMO", "ZELLE"]),
+    payoutHandle: z.string().trim().min(3, "Tell us where to send the money").max(120),
+    attest: z.object(Object.fromEntries(ATTESTATIONS.map(([k]) => [k, z.literal(true)])) as Record<(typeof ATTESTATIONS)[number][0], z.ZodLiteral<true>>),
+    idem: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
+  })
+  .refine(
+    (v) => {
+      // A handle made only of digits must be a US phone number (Zelle). Anything else that's all digits
+      // is probably an account number, which we never want to hold.
+      if (!/^[\d\s()+.-]+$/.test(v.payoutHandle)) return true;
+      const d = v.payoutHandle.replace(/\D/g, "");
+      return d.length === 10 || (d.length === 11 && d.startsWith("1"));
+    },
+    { message: "Use an email, phone number or @username — never a bank account number", path: ["payoutHandle"] }
+  );
+export type AcceptRequest = z.infer<typeof acceptSchema>;

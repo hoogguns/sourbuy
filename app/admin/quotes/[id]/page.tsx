@@ -6,6 +6,7 @@ import { newSecret } from "@/lib/security";
 import { gbLabel, usd } from "@/lib/paths";
 import type { PricingResult } from "@/lib/pricing/types";
 import { Card, Field, Flash, PageTitle, Pill, SubmitButton, Table, Td, inputCls } from "@/components/admin/ui";
+import { PhotoGrid, type AdminPhoto } from "@/components/admin/PhotoGrid";
 import { createBuyback } from "../../_actions/ops";
 
 export default async function AdminQuotePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
@@ -18,9 +19,13 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
   if (!q) notFound();
   const txns = await db()<{ txn_ref: string; status: string; method: string; agreed_offer_cents: number }[]>`select txn_ref, status, method, agreed_offer_cents from app.transactions where quote_id = ${id}`;
   const challenges = await db()<{ id: string; ticket_ref: string; status: string }[]>`select id, ticket_ref, status from app.price_challenges where quote_id = ${id}`;
+  const photos = await db()<AdminPhoto[]>`select id, kind, review_status, created_at, width, height from app.photos where quote_id = ${id} order by created_at`;
+  const followUps = await db()<{ follow_ups: Record<string, string> }[]>`select follow_ups from app.quote_defects where quote_id = ${id} limit 1`;
   const r = q.snapshot.result;
   const i = q.inputs as { model?: string; storageGb?: number; color?: string; condition?: string; battery?: string; lockStatus?: string; financing?: string; originalCarrier?: string; defects?: string[]; sku?: string };
   const expired = q.expires_at.getTime() < Date.now();
+  const open = txns.some((t) => t.status !== "CANCELLED");
+  const answers = Object.entries(followUps[0]?.follow_ups ?? {});
 
   return (
     <div className="max-w-4xl space-y-6">
@@ -38,7 +43,13 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
           Condition {i.condition?.toLowerCase()} · battery {i.battery} · from {i.originalCarrier} · {i.lockStatus?.toLowerCase()} · {i.financing?.toLowerCase().replace("_", " ")} · ZIP {q.zip}
           {i.defects?.length ? <> · defects: {i.defects.join(", ").toLowerCase().replace(/_/g, " ")}</> : null}
         </p>
+        {answers.length > 0 && (
+          <p className="mt-2 text-sm text-stone">Follow-ups: {answers.map(([k, v]) => `${k} ${v.toLowerCase()}`).join(" · ")}</p>
+        )}
         <p className="mt-1 text-xs text-stone">Issued {q.created_at.toLocaleString("en-US", { timeZone: "America/Denver" })} · {expired ? "expired" : "valid until"} {q.expires_at.toLocaleDateString("en-US")}</p>
+      </Card>
+      <Card title={`Photos (${photos.length})`}>
+        <PhotoGrid photos={photos} returnTo={`/admin/quotes/${q.id}`} />
       </Card>
       <Card title="Why this number">
         {r.status !== "OK" && <p className="mb-3 font-semibold">{r.reason}</p>}
@@ -58,27 +69,29 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
           </ul>
         </Card>
       )}
-      <form action={createBuyback}>
-        <Card title="Start a buyback order">
-          <p className="mb-4 text-sm text-stone">For when the customer accepts by phone, text or email. They&rsquo;ll get a private tracking link.</p>
-          <input type="hidden" name="quoteId" value={q.id} />
-          <input type="hidden" name="idem" value={newSecret()} />
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Method">
-              <select name="method" className={inputCls} defaultValue="MAIL_IN">
-                <option value="MAIL_IN">Mail-in ({usd(q.standard_offer_cents)})</option>
-                {q.dropoff_offer_cents !== null && <option value="DROPOFF">Same-day drop-off ({usd(q.dropoff_offer_cents)})</option>}
-                {q.courier_offer_cents !== null && <option value="COURIER">Same-day courier ({usd(q.courier_offer_cents)})</option>}
-              </select>
-            </Field>
-            <Field label="Agreed amount ($)" hint="Leave blank to use the quoted amount for that method."><input name="agreedUsd" inputMode="decimal" className={inputCls} /></Field>
-            <Field label="Customer name"><input name="name" autoComplete="off" className={inputCls} /></Field>
-            <Field label="Email"><input name="email" type="email" autoComplete="off" className={inputCls} /></Field>
-            <Field label="Phone"><input name="phone" type="tel" autoComplete="off" className={inputCls} /></Field>
-          </div>
-          <div className="mt-4"><SubmitButton>Create order</SubmitButton></div>
-        </Card>
-      </form>
+      {!open && (
+        <form action={createBuyback}>
+          <Card title="Start a buyback order">
+            <p className="mb-4 text-sm text-stone">For when the customer accepts by phone, text or email instead of online. They&rsquo;ll get a private tracking link (emailed, if email is connected).</p>
+            <input type="hidden" name="quoteId" value={q.id} />
+            <input type="hidden" name="idem" value={newSecret()} />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Method">
+                <select name="method" className={inputCls} defaultValue="MAIL_IN">
+                  <option value="MAIL_IN">Mail-in ({usd(q.standard_offer_cents)})</option>
+                  {q.dropoff_offer_cents !== null && <option value="DROPOFF">Same-day drop-off ({usd(q.dropoff_offer_cents)})</option>}
+                  {q.courier_offer_cents !== null && <option value="COURIER">Same-day courier ({usd(q.courier_offer_cents)})</option>}
+                </select>
+              </Field>
+              <Field label="Agreed amount ($)" hint="Leave blank to use the quoted amount for that method."><input name="agreedUsd" inputMode="decimal" className={inputCls} /></Field>
+              <Field label="Customer name"><input name="name" autoComplete="off" className={inputCls} /></Field>
+              <Field label="Email"><input name="email" type="email" autoComplete="off" className={inputCls} /></Field>
+              <Field label="Phone"><input name="phone" type="tel" autoComplete="off" className={inputCls} /></Field>
+            </div>
+            <div className="mt-4"><SubmitButton>Create order</SubmitButton></div>
+          </Card>
+        </form>
+      )}
     </div>
   );
 }

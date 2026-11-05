@@ -1,15 +1,37 @@
 import Link from "next/link";
-import type { ContentPageDef } from "@/content/pages";
+import { pageBySlug, type ContentPageDef } from "@/content/pages";
+import { SITE_URL } from "@/app/seo";
 
 export function ContentPage({ page, children }: { page: ContentPageDef; children?: React.ReactNode }) {
-  const faqLd =
-    page.slug === "faq"
-      ? {
-          "@context": "https://schema.org",
-          "@type": "FAQPage",
-          mainEntity: page.sections.filter((s) => s.h).map((s) => ({ "@type": "Question", name: s.h, acceptedAnswer: { "@type": "Answer", text: s.p.join(" ") } })),
-        }
-      : null;
+  const url = `${SITE_URL}/${page.slug}`;
+  const faqs: [string, string][] =
+    page.faq ?? (page.slug === "faq" ? page.sections.filter((s) => s.h).map((s) => [s.h!, s.p.join(" ")] as [string, string]) : []);
+  const related = (page.related ?? []).map(pageBySlug).filter((p): p is ContentPageDef => !!p);
+
+  // Structured data describes only what's on the page: no ratings, reviews or invented addresses.
+  const ld: object[] = [
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "Sour Buy", item: `${SITE_URL}/` },
+        { "@type": "ListItem", position: 2, name: page.title, item: url },
+      ],
+    },
+  ];
+  if (faqs.length)
+    ld.push({ "@context": "https://schema.org", "@type": "FAQPage", mainEntity: faqs.map(([q, a]) => ({ "@type": "Question", name: q, acceptedAnswer: { "@type": "Answer", text: a } })) });
+  if (page.areaServed)
+    ld.push({
+      "@context": "https://schema.org",
+      "@type": "Service",
+      name: `iPhone buyback in ${page.areaServed.split(",")[0]}`,
+      serviceType: "Used phone buyback",
+      provider: { "@type": "Organization", name: "Sour Buy", url: `${SITE_URL}/` },
+      areaServed: { "@type": "City", name: page.areaServed },
+      url,
+    });
+
   return (
     <article className="mx-auto max-w-3xl px-4 py-10">
       {page.kicker && <p className="inline-flex rounded-full bg-lemon px-3 py-1 text-sm font-bold text-forest">{page.kicker}</p>}
@@ -27,12 +49,37 @@ export function ContentPage({ page, children }: { page: ContentPageDef; children
             )}
           </section>
         ))}
+        {page.faq && page.faq.length > 0 && (
+          <section aria-labelledby="faq-h">
+            <h2 id="faq-h" className="text-2xl font-bold text-forest">Quick answers</h2>
+            <dl className="mt-3 space-y-4">
+              {page.faq.map(([q, a]) => (
+                <div key={q}>
+                  <dt className="text-lg font-bold text-ink">{q}</dt>
+                  <dd className="mt-1 text-lg leading-relaxed text-ink/85">{a}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        )}
       </div>
       {children}
       {page.cta && (
         <Link href={page.cta.href} className="tap mt-10 inline-flex items-center rounded-full bg-forest px-7 py-4 text-lg font-extrabold text-lime">{page.cta.label}</Link>
       )}
-      {faqLd && <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqLd) }} />}
+      {related.length > 0 && (
+        <nav aria-label="Related" className="mt-12 border-t border-forest/10 pt-6">
+          <p className="text-sm font-bold uppercase tracking-wide text-stone">Keep reading</p>
+          <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+            {related.map((r) => (
+              <li key={r.slug}>
+                <Link href={`/${r.slug}`} className="tap flex items-center rounded-2xl border-2 border-forest/15 bg-white px-4 py-3 font-semibold text-forest hover:border-forest/40">{r.title}</Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
     </article>
   );
 }

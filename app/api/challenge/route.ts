@@ -1,6 +1,8 @@
 import { db, transaction } from "@/lib/db";
 import { isSameOrigin, json, newReference, rateLimit, sha256 } from "@/lib/security";
 import { challengeSchema } from "@/lib/validation";
+import { emailAdmin, siteUrl } from "@/lib/email";
+import { adminAlert } from "@/lib/email-templates";
 
 export const dynamic = "force-dynamic";
 
@@ -27,8 +29,10 @@ export async function POST(req: Request) {
   const ticketRef = newReference("CH");
   const competitorCents = Math.round(c.competitorOfferUsd * 100);
   const retentionDays = 90;
+  const ours = quote.standard_offer_cents;
+  const preview = `${quote.inputs.model ?? "Device"} · ${c.competitorName} ${usd(competitorCents)} vs our ${ours === null ? "no offer" : usd(ours)}`;
 
-  await transaction(async (tx) => {
+  const challengeId = await transaction(async (tx) => {
     let customerId: string | null = null;
     if (c.contactMethod !== "NONE") {
       const [cust] = await tx<{ id: string }[]>`
@@ -45,14 +49,16 @@ export async function POST(req: Request) {
         ${c.samePaymentTiming === "NOT_SURE" ? null : comparable}, ${c.contactMethod},
         ${[c.message, `Payment timing comparable: ${c.samePaymentTiming}`, `Competitor offer has conditions: ${c.hasConditions}`].filter(Boolean).join("\n")})
       returning id`;
-    const ours = quote.standard_offer_cents;
     await tx`
       insert into app.admin_notifications (type, ref_id, title, preview, urgent)
-      values ('PRICE_CHALLENGE', ${ch.id}, ${`Price challenge ${ticketRef}`},
-        ${`${quote.inputs.model ?? "Device"} · ${c.competitorName} ${usd(competitorCents)} vs our ${ours === null ? "no offer" : usd(ours)}`}, true)`;
+      values ('PRICE_CHALLENGE', ${ch.id}, ${`Price challenge ${ticketRef}`}, ${preview}, true)`;
     await tx`insert into app.audit_log (actor, action, entity, entity_id, after)
       values ('customer', 'price_challenge.created', 'price_challenge', ${ch.id}, ${tx.json({ ticketRef, quote: quote.quote_number } as never)})`;
+    return ch.id;
   });
+
+  // The 12-hour response target is easier to hit when the alert reaches your phone.
+  await emailAdmin(adminAlert({ title: `Price challenge ${ticketRef}`, preview, url: `${siteUrl()}/admin/challenges/${challengeId}` }), { template: "admin_challenge", ref: ticketRef });
 
   return json({ ticketRef });
 }

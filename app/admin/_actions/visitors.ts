@@ -20,7 +20,8 @@ export async function sendVisitorMessage(form: FormData) {
     select consent_messaging ok, last_seen > now() - make_interval(secs => ${LIVE_SECONDS * 1.5}) live from app.visitor_sessions where id = ${id}`;
   if (!s?.ok) back(ret, "err", "That visitor hasn't agreed to messages.");
   if (!s.live) back(ret, "err", "They've left the site, so the message wouldn't reach them.");
+  // The insert rings the visitor's realtime doorbell (trigger in migration 0005).
   await db()`insert into app.visitor_messages (session_id, direction, body, sent_by) values (${id}, 'ADMIN_TO_VISITOR', ${body}, ${v.userId})`;
   await audit(db(), actorOf(v), "VISITOR_MESSAGE_SENT", "visitor_sessions", id);
-  back(ret, "ok", "Sent — it pops up on their screen within about 15 seconds.");
+  back(ret, "ok", "Sent — it pops up on their screen right away (within 15 seconds if their connection is slow).");
 }

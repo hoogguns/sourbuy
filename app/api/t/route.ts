@@ -16,9 +16,13 @@ const body = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reply"), body: z.string().trim().min(1).max(1000) }),
 ]);
 
+type Session = { id: string; last_seen: Date; rt_topic: string };
+
 /**
  * One endpoint for consented analytics, presence heartbeats and the visitor side of chat.
  * No consent → nothing is stored. No fingerprinting: identity is a random httpOnly cookie.
+ * Visitors who allow messages also get their doorbell channel name (rt) so a new message shows up
+ * instantly instead of waiting for the next heartbeat.
  */
 export async function POST(req: Request) {
   if (!isSameOrigin(req)) return json({ error: "Bad origin" }, 403);
@@ -54,14 +58,14 @@ export async function POST(req: Request) {
   // Find or create the pseudonymous session.
   let vid = store.get(VID)?.value;
   let [s] = vid && /^[A-Za-z0-9_-]{30,80}$/.test(vid)
-    ? await sql<{ id: string; last_seen: Date }[]>`select id, last_seen from app.visitor_sessions where token_hash = ${sha256(vid)} and expires_at > now()`
+    ? await sql<Session[]>`select id, last_seen, rt_topic from app.visitor_sessions where token_hash = ${sha256(vid)} and expires_at > now()`
     : [];
   const ua = req.headers.get("user-agent") ?? "";
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host") ?? "";
   if (!s) {
     vid = newSecret();
     const landing = b.type === "view" ? b.landing ?? b.path : "/";
-    [s] = await sql<{ id: string; last_seen: Date }[]>`
+    [s] = await sql<Session[]>`
       insert into app.visitor_sessions (visitor_ref, token_hash, landing_path, referrer_host, utm, device_type, browser_family, consent_analytics, consent_messaging)
       values (${newReference("V")}, ${sha256(vid)},
         ${consent.analytics ? redactPath(landing) : null},
@@ -69,7 +73,7 @@ export async function POST(req: Request) {
         ${sql.json(consent.analytics ? utmFrom(landing) : {})},
         ${consent.analytics ? deviceType(ua) : null}, ${consent.analytics ? browserFamily(ua) : null},
         ${consent.analytics}, ${consent.messaging})
-      returning id, last_seen`;
+      returning id, last_seen, rt_topic`;
     store.set(VID, vid, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 180 * 86400 });
   } else {
     const newVisit = Date.now() - s.last_seen.getTime() > NEW_VISIT_MINUTES * 60_000;
@@ -108,5 +112,9 @@ export async function POST(req: Request) {
     update app.visitor_messages set delivered_at = coalesce(delivered_at, now())
     where session_id = ${s.id} and direction = 'ADMIN_TO_VISITOR' and dismissed_at is null and created_at > now() - interval '1 day'
     returning id, body, created_at`;
-  return json({ ok: true, messages: messages.sort((x, y) => x.created_at.getTime() - y.created_at.getTime()).map((m) => ({ id: m.id, body: m.body })) });
+  return json({
+    ok: true,
+    rt: s.rt_topic,
+    messages: messages.sort((x, y) => x.created_at.getTime() - y.created_at.getTime()).map((m) => ({ id: m.id, body: m.body })),
+  });
 }

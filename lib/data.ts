@@ -13,10 +13,29 @@ export interface CatalogModel {
 }
 
 /**
+ * The public phone list barely changes, but every wizard and search visit asks for it.
+ * Keeping one copy in memory for a minute turns most of those into zero database round trips.
+ * Admin actions that change it call invalidateCatalog(), so Brandon still sees his edits immediately.
+ */
+const CATALOG_TTL_MS = 60_000;
+const g = globalThis as unknown as { __sbCatalog?: { at: number; data: Promise<CatalogModel[]> } };
+export function invalidateCatalog() {
+  g.__sbCatalog = undefined;
+}
+export async function loadCatalog(): Promise<CatalogModel[]> {
+  const hit = g.__sbCatalog;
+  if (hit && Date.now() - hit.at < CATALOG_TTL_MS) return hit.data;
+  const data = loadCatalogFresh();
+  g.__sbCatalog = { at: Date.now(), data };
+  data.catch(() => invalidateCatalog()); // never cache a failure
+  return data;
+}
+
+/**
  * Public catalog for the wizard and search: only models we can actually price, and only
  * the storage tiers that have a usable market value. Anything unpriced stays invisible.
  */
-export async function loadCatalog(): Promise<CatalogModel[]> {
+async function loadCatalogFresh(): Promise<CatalogModel[]> {
   const sql = db();
   const requireApproved = await getSetting<boolean>("require_approved_resale_basis", true);
   const statuses = requireApproved ? ["APPROVED"] : ["APPROVED", "PENDING_REVIEW"];

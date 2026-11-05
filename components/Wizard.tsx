@@ -2,6 +2,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
+import {
+  FOLLOW_UPS, REGIONS, REGION_DEFECTS, SCREEN_ISSUES, SCREEN_ISSUES_KEY, UI_DEFECTS,
+  damageIncomplete, damageToEngine, migrateLegacy, regionsFor, type RegionId, type UiDefect,
+} from "@/lib/damage";
+import { DefectGlyph, PhoneDiagram } from "./PhoneDiagram";
 
 type Model = { slug: string; name: string; generation: string; quotingEnabled: boolean; storage: number[]; colors: string[] };
 type Answers = {
@@ -19,7 +24,10 @@ type Answers = {
   condition?: string; // EXCELLENT | GREAT | GOOD | FAIR | EXCEPT
   restCondition?: string;
   defects?: string[];
-  display?: string; // follow-ups for cracked front glass
+  /** follow-up answers for the damage step, keyed like "crack.display" */
+  f?: Record<string, string>;
+  /** iteration-2 drafts kept crack answers here; migrateLegacy() carries them into f */
+  display?: string;
   touch?: string;
   marks?: string;
   /** came in from the model search: ask for the ZIP at the end instead of first */
@@ -41,13 +49,6 @@ const CONDITIONS: [string, string, string][] = [
   ["GOOD", "Good", "Visible scratches or scuffs; everything works"],
   ["FAIR", "Fair", "Heavy wear or small dings; everything works"],
 ];
-const DEFECT_GROUPS: { region: string; items: [string, string][] }[] = [
-  { region: "Front", items: [["FRONT_GLASS_CRACKED", "Cracked front glass"], ["FRONT_GLASS_SCRATCHES", "Scratches on the screen"], ["FACE_ID_FAILURE", "Face ID doesn't work"]] },
-  { region: "Back & cameras", items: [["BACK_GLASS_CRACKED", "Cracked back glass"], ["CAMERA_LENS_CRACKED", "Cracked camera lens"], ["CAMERA_FAILURE", "Camera doesn't work right"]] },
-  { region: "Sides & frame", items: [["FRAME_DENTS", "Dents or dings"], ["FRAME_BENT", "Bent frame"], ["BUTTON_FAILURE", "A button doesn't work"]] },
-  { region: "Bottom", items: [["CHARGING_PORT", "Charging port issue"], ["SPEAKER_MIC", "Speaker or mic issue"]] },
-  { region: "Inside", items: [["CELLULAR_FAILURE", "No cell signal"], ["WATER_EXPOSURE", "Got wet recently"], ["NO_POWER", "Won't turn on"]] },
-];
 
 type StepId = "zip" | "category" | "manufacturer" | "model" | "storage" | "color" | "carrier" | "lock" | "financing" | "battery" | "condition" | "damage" | "review";
 
@@ -62,21 +63,6 @@ function stepsFor(a: Answers): StepId[] {
   return s;
 }
 
-/** Turn the friendly damage answers into the engine's defect codes. */
-export function toDefects(a: Answers): string[] {
-  const out = new Set<string>();
-  for (const d of a.defects ?? []) {
-    if (d !== "FRONT_GLASS_CRACKED") out.add(d);
-  }
-  if (a.defects?.includes("FRONT_GLASS_CRACKED")) {
-    const healthy = a.display === "YES" && a.touch === "YES" && a.marks === "NO";
-    out.add(healthy ? "FRONT_GLASS_CRACKED_DISPLAY_OK" : "FRONT_GLASS_CRACKED_DISPLAY_DEFECTS");
-    if (a.touch === "NO") out.add("TOUCH_FAILURE");
-    if (a.display === "NO") out.add("DISPLAY_DEAD");
-  }
-  return [...out];
-}
-
 function Option({ selected, onClick, title, sub }: { selected?: boolean; onClick: () => void; title: string; sub?: string }) {
   return (
     <button type="button" onClick={onClick} aria-pressed={selected}
@@ -87,14 +73,14 @@ function Option({ selected, onClick, title, sub }: { selected?: boolean; onClick
   );
 }
 
-function YesNo({ label, value, onChange }: { label: string; value?: string; onChange: (v: string) => void }) {
+function Choice({ label, value, onChange, choices = [["YES", "Yes"], ["NO", "No"], ["UNSURE", "Not sure"]] }: { label: string; value?: string; onChange: (v: string) => void; choices?: readonly (readonly [string, string])[] }) {
   return (
     <fieldset className="mt-4">
       <legend className="font-semibold">{label}</legend>
-      <div className="mt-2 grid grid-cols-3 gap-2">
-        {[["YES", "Yes"], ["NO", "No"], ["UNSURE", "Not sure"]].map(([v, l]) => (
+      <div className={`mt-2 grid gap-2 ${choices.length > 3 ? "grid-cols-2" : "grid-cols-3"}`}>
+        {choices.map(([v, l]) => (
           <button key={v} type="button" aria-pressed={value === v} onClick={() => onChange(v)}
-            className={`tap rounded-xl border-2 px-2 py-2 font-semibold ${value === v ? "border-forest bg-lime" : "border-forest/15 bg-white"}`}>{l}</button>
+            className={`tap rounded-xl border-2 px-2 py-2 text-sm font-semibold ${value === v ? "border-forest bg-lime" : "border-forest/15 bg-white"}`}>{l}</button>
         ))}
       </div>
     </fieldset>
@@ -113,6 +99,19 @@ function Heading({ children, sub, focusKey }: { children: React.ReactNode; sub?:
   );
 }
 
+/** Skeleton that matches the real step's shape, so nothing jumps when it loads. */
+export function WizardSkeleton() {
+  return (
+    <div className="mx-auto max-w-xl px-4 pt-6" aria-busy="true" aria-label="Loading your quote">
+      <div className="h-2 w-full rounded-full bg-mist" />
+      <div className="mt-3 h-4 w-24 animate-pulse rounded bg-mist" />
+      <div className="mt-6 h-9 w-3/4 animate-pulse rounded-xl bg-mist" />
+      <div className="mt-3 h-5 w-full animate-pulse rounded bg-mist" />
+      <div className="mt-6 space-y-3">{[0, 1, 2, 3].map((i) => <div key={i} className="h-16 animate-pulse rounded-2xl bg-mist" />)}</div>
+    </div>
+  );
+}
+
 export function Wizard({ initialModel, initialStorage }: { initialModel?: string; initialStorage?: number }) {
   const router = useRouter();
   const [models, setModels] = useState<Model[] | null>(null);
@@ -122,13 +121,15 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState("");
+  const [region, setRegion] = useState<RegionId>("front");
   const saveTimer = useRef<number | undefined>(undefined);
   const deepLinked = useRef(false);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     fetch("/api/catalog").then((r) => r.json()).then((d) => setModels(d.models)).catch(() => setError("Couldn't load the phone list. Refresh to try again."));
     fetch("/api/draft").then((r) => r.json()).then((d) => {
-      if (d?.answers && Object.keys(d.answers).length) setA(d.answers);
+      if (d?.answers && Object.keys(d.answers).length) setA({ ...d.answers, f: migrateLegacy(d.answers) });
       if (d?.step) setStep(d.step);
     }).catch(() => {}).finally(() => setLoaded(true));
   }, []);
@@ -155,7 +156,8 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
     if (!loaded) return;
     window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
-      fetch("/api/draft", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers: a, step }) }).catch(() => {});
+      const { display: _d, touch: _t, marks: _m, ...answers } = a;
+      fetch("/api/draft", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ answers, step }) }).catch(() => {});
     }, 400);
   }, [a, step, loaded]);
 
@@ -163,6 +165,7 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
   const idx = Math.max(0, steps.indexOf(step));
   const model = models?.find((m) => m.slug === a.modelSlug);
   const set = (patch: Partial<Answers>) => setA((prev) => ({ ...prev, ...patch }));
+  const setF = (key: string, v: string) => setA((prev) => ({ ...prev, f: { ...(prev.f ?? {}), [key]: v } }));
   const go = (next: StepId) => { setError(null); setStep(next); window.scrollTo({ top: 0 }); };
   const nextStep = (patch: Partial<Answers> = {}) => {
     const merged = { ...a, ...patch };
@@ -178,6 +181,16 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
     for (const m of list) out.set(m.generation, [...(out.get(m.generation) ?? []), m]);
     return [...out.entries()];
   }, [models, filter]);
+
+  const defects = a.defects ?? [];
+  const damage = { defects, f: a.f ?? {} };
+  const damaged = useMemo(() => new Set(defects.flatMap((d) => (d in UI_DEFECTS ? regionsFor(d as UiDefect) : []))), [defects]);
+  const toggleDefect = (code: string) => set({ defects: defects.includes(code) ? defects.filter((d) => d !== code) : [...defects, code] });
+  const pickRegion = (r: RegionId) => {
+    setRegion(r);
+    // On small phones the checklist sits below the drawing; bring it into view.
+    window.requestAnimationFrame(() => panelRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  };
 
   async function checkZip() {
     const zip = (a.zip ?? "").trim();
@@ -196,13 +209,14 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
   async function submit() {
     setBusy(true); setError(null);
     try {
+      const dmg = a.condition === "EXCEPT" ? damageToEngine(damage) : { defects: [], followUps: {}, restricted: false };
       const body = {
         zip: a.zip, modelSlug: a.modelSlug, storageGb: a.storageGb, color: a.color,
         originalCarrier: a.originalCarrier, lockStatus: a.originalCarrier === "UNLOCKED" ? "UNLOCKED" : a.lockStatus,
-        financing: a.financing, battery: a.battery,
+        financing: dmg.restricted ? "RESTRICTED" : a.financing, battery: a.battery,
         condition: a.condition === "EXCEPT" ? a.restCondition ?? "GREAT" : a.condition,
-        defects: a.condition === "EXCEPT" ? toDefects(a) : [],
-        followUps: a.defects?.includes("FRONT_GLASS_CRACKED") ? { display: a.display ?? "UNSURE", touch: a.touch ?? "UNSURE", marks: a.marks ?? "UNSURE" } : {},
+        defects: dmg.defects,
+        followUps: dmg.followUps,
       };
       const r = await fetch("/api/quote", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const d = await r.json();
@@ -213,7 +227,10 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
     } finally { setBusy(false); }
   }
 
-  if (!loaded) return <div className="mx-auto max-w-xl px-4 py-16 text-ink/60">Loading your quote…</div>;
+  if (!loaded) return <WizardSkeleton />;
+
+  const regionMeta = REGIONS.find((r) => r.id === region)!;
+  const damageProblem = damageIncomplete(damage);
 
   return (
     <div className="mx-auto max-w-xl px-4 pb-40 pt-6">
@@ -273,7 +290,7 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
           <label htmlFor="mf" className="sr-only">Search models</label>
           <input id="mf" type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Search, e.g. 14 Pro"
             className="mt-6 w-full rounded-2xl border-2 border-forest/20 bg-white px-4 py-3 text-lg outline-none focus:border-forest" />
-          {!models && <p className="mt-6 text-ink/60">Loading phones…</p>}
+          {!models && <div className="mt-6 space-y-2" aria-label="Loading phones">{[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-2xl bg-mist" />)}</div>}
           {models && models.length === 0 && (
             <p className="mt-6 rounded-2xl bg-lemon p-5 text-ink/80">We&rsquo;re updating our prices right now. Check back shortly, or <Link href="/contact" className="font-bold underline">ask for a human quote</Link>.</p>
           )}
@@ -370,41 +387,90 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
 
       {step === "damage" && (
         <section>
-          <Heading focusKey={step} sub="Pick everything that applies. We don't need the story — just what works.">What&rsquo;s the &ldquo;one little thing&rdquo;?</Heading>
-          <div className="mt-6 space-y-6">
-            {DEFECT_GROUPS.map((g) => (
-              <fieldset key={g.region}>
-                <legend className="mb-2 text-sm font-bold uppercase tracking-wide text-stone">{g.region}</legend>
-                <div className="grid gap-2">
-                  {g.items.map(([code, label]) => {
-                    const on = a.defects?.includes(code) ?? false;
-                    return (
-                      <label key={code} className={`tap flex cursor-pointer items-center gap-3 rounded-2xl border-2 px-4 py-3 ${on ? "border-forest bg-lime" : "border-forest/15 bg-white"}`}>
-                        <input type="checkbox" className="h-5 w-5 accent-[#173B30]" checked={on}
-                          onChange={() => set({ defects: on ? (a.defects ?? []).filter((d) => d !== code) : [...(a.defects ?? []), code] })} />
-                        <span className="font-semibold">{label}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-                {g.region === "Front" && a.defects?.includes("FRONT_GLASS_CRACKED") && (
-                  <div className="mt-3 rounded-2xl bg-mist p-4">
-                    <p className="font-bold text-forest">A few quick questions about that crack</p>
-                    <YesNo label="Does the display show a normal, clear image?" value={a.display} onChange={(v) => set({ display: v })} />
-                    <YesNo label="Does touch work everywhere on the screen?" value={a.touch} onChange={(v) => set({ touch: v })} />
-                    <YesNo label="Any colored lines, black spots, or odd colors?" value={a.marks} onChange={(v) => set({ marks: v })} />
-                    <p className="mt-3 text-sm text-ink/70">Not sure is fine — we&rsquo;ll check at inspection and raise the offer if the display is healthy.</p>
-                  </div>
-                )}
-              </fieldset>
-            ))}
-            <fieldset>
-              <legend className="mb-2 text-sm font-bold uppercase tracking-wide text-stone">Apart from that, the rest of the phone looks…</legend>
-              <div className="grid grid-cols-2 gap-2">
-                {CONDITIONS.map(([v, t]) => <Option key={v} title={t} selected={(a.restCondition ?? "GREAT") === v} onClick={() => set({ restCondition: v })} />)}
-              </div>
-            </fieldset>
+          <Heading focusKey={step} sub="Tap the part of the phone that's got a problem. Pick everything that applies — we don't need the story, just what works.">What&rsquo;s the &ldquo;one little thing&rdquo;?</Heading>
+
+          <div className="mt-5 rounded-[var(--radius-card)] bg-white p-3">
+            <PhoneDiagram active={region} damaged={damaged} onPick={pickRegion} />
           </div>
+
+          <div role="tablist" aria-label="Parts of the phone" className="mt-3 flex flex-wrap gap-2">
+            {REGIONS.map((r) => (
+              <button key={r.id} type="button" role="tab" aria-selected={region === r.id} onClick={() => pickRegion(r.id)}
+                className={`tap rounded-full border-2 px-3 text-sm font-bold ${region === r.id ? "border-forest bg-forest text-lime" : damaged.has(r.id) ? "border-sour bg-sour/10 text-sour" : "border-forest/20 bg-white text-forest"}`}>
+                {r.label}{damaged.has(r.id) && <span className="sr-only"> (has a problem selected)</span>}
+              </button>
+            ))}
+          </div>
+
+          <div ref={panelRef} role="tabpanel" aria-label={regionMeta.label} className="mt-4 scroll-mt-4">
+            <p className="text-sm font-bold uppercase tracking-wide text-stone">{regionMeta.label} · {regionMeta.hint}</p>
+            <div className="mt-2 grid gap-2">
+              {REGION_DEFECTS[region].map((code) => {
+                const on = defects.includes(code);
+                const meta = UI_DEFECTS[code];
+                const follow = FOLLOW_UPS[code];
+                return (
+                  <div key={code} className={`rounded-2xl border-2 ${on ? "border-forest bg-lime/50" : "border-forest/15 bg-white"}`}>
+                    <label className="tap flex cursor-pointer items-center gap-3 px-4 py-3">
+                      <input type="checkbox" className="h-5 w-5 shrink-0 accent-[#173B30]" checked={on} onChange={() => toggleDefect(code)} />
+                      <DefectGlyph code={code} />
+                      <span className="min-w-0">
+                        <span className="block font-semibold">{meta.label}</span>
+                        {meta.sub && <span className="block text-sm text-ink/70">{meta.sub}</span>}
+                      </span>
+                    </label>
+                    {on && follow && (
+                      <div className="border-t border-forest/10 px-4 pb-4">
+                        {follow.map((q) => <Choice key={q.key} label={q.label} value={a.f?.[q.key]} choices={q.choices} onChange={(v) => setF(q.key, v)} />)}
+                        {code === "FRONT_GLASS_CRACKED" && <p className="mt-3 text-sm text-ink/70">Not sure is fine — we&rsquo;ll check at inspection and raise the offer if the display is healthy.</p>}
+                        {code === "CELLULAR_FAILURE" && a.f?.["cell.blocked"] === "YES" && <p className="mt-3 rounded-xl bg-lemon p-3 text-sm">Thanks for telling us. We can&rsquo;t buy a phone with a blocked IMEI, but your quote will say so plainly.</p>}
+                      </div>
+                    )}
+                    {on && code === "DISPLAY_PROBLEM" && (
+                      <fieldset className="border-t border-forest/10 px-4 pb-4">
+                        <legend className="pt-3 font-semibold">What does the screen do? Pick all that apply.</legend>
+                        <div className="mt-2 grid gap-2">
+                          {SCREEN_ISSUES.map(([key, label]) => {
+                            const chosen = (a.f?.[SCREEN_ISSUES_KEY] ?? "").split(",").filter(Boolean);
+                            const sel = chosen.includes(key);
+                            return (
+                              <button key={key} type="button" aria-pressed={sel}
+                                onClick={() => setF(SCREEN_ISSUES_KEY, (sel ? chosen.filter((c) => c !== key) : [...chosen, key]).join(","))}
+                                className={`tap rounded-xl border-2 px-3 text-left text-sm font-semibold ${sel ? "border-forest bg-lime" : "border-forest/15 bg-white"}`}>{label}</button>
+                            );
+                          })}
+                        </div>
+                      </fieldset>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {defects.length > 0 && (
+            <div className="mt-6 rounded-2xl bg-mist p-4">
+              <p className="text-sm font-bold text-forest">So far you&rsquo;ve told us about</p>
+              <ul className="mt-2 flex flex-wrap gap-2">
+                {defects.filter((d) => d in UI_DEFECTS).map((d) => (
+                  <li key={d}>
+                    <button type="button" onClick={() => toggleDefect(d)} aria-label={`Remove ${UI_DEFECTS[d as UiDefect].label}`}
+                      className="tap inline-flex items-center gap-1 rounded-full bg-white px-3 text-sm font-semibold text-forest">
+                      {UI_DEFECTS[d as UiDefect].label} <span aria-hidden>×</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <fieldset className="mt-6">
+            <legend className="mb-2 text-sm font-bold uppercase tracking-wide text-stone">Apart from that, the rest of the phone looks…</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {CONDITIONS.map(([v, t]) => <Option key={v} title={t} selected={(a.restCondition ?? "GREAT") === v} onClick={() => set({ restCondition: v })} />)}
+            </div>
+          </fieldset>
+          <p className="mt-4 text-sm text-ink/70"><Link href="/how-we-price-damage" className="font-semibold text-forest underline">How we price damage</Link> — a cracked screen is a repair, not a death sentence.</p>
         </section>
       )}
 
@@ -416,7 +482,9 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
               ["Phone", model ? `${model.name} · ${a.storageGb ? gbLabel(a.storageGb) : ""} · ${a.color ?? ""}` : "—"],
               ["Carrier", CARRIERS.find(([v]) => v === a.originalCarrier)?.[1] ?? "—"],
               ["Battery", BATTERY.find(([v]) => v === a.battery)?.[1] ?? "—"],
-              ["Condition", a.condition === "EXCEPT" ? `Great, except: ${(a.defects ?? []).length} issue(s)` : CONDITIONS.find(([v]) => v === a.condition)?.[1] ?? "—"],
+              ["Condition", a.condition === "EXCEPT"
+                ? `${CONDITIONS.find(([v]) => v === (a.restCondition ?? "GREAT"))?.[1]}, except: ${defects.filter((d) => d in UI_DEFECTS).map((d) => UI_DEFECTS[d as UiDefect].label.toLowerCase()).join(", ")}`
+                : CONDITIONS.find(([v]) => v === a.condition)?.[1] ?? "—"],
               ["ZIP", a.zip ?? "—"],
             ].map(([k, v]) => (
               <div key={k} className="flex justify-between gap-4 p-4"><dt className="text-stone">{k}</dt><dd className="text-right font-semibold">{v}</dd></div>
@@ -432,10 +500,13 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
           <button type="button" onClick={back} disabled={idx === 0} className="tap rounded-full border-2 border-forest px-5 font-bold text-forest disabled:opacity-30">Back</button>
           {step === "zip" && <button type="button" onClick={checkZip} disabled={busy} className="tap flex-1 rounded-full bg-forest font-extrabold text-lime disabled:opacity-60">{busy ? "Checking…" : "Continue"}</button>}
           {step === "damage" && (
-            <button type="button" disabled={!(a.defects ?? []).length} onClick={() => nextStep({ restCondition: a.restCondition ?? "GREAT" })} className="tap flex-1 rounded-full bg-forest font-extrabold text-lime disabled:opacity-40">Continue</button>
+            <button type="button" disabled={!!damageProblem} title={damageProblem ?? undefined}
+              onClick={() => nextStep({ restCondition: a.restCondition ?? "GREAT" })}
+              className="tap flex-1 rounded-full bg-forest font-extrabold text-lime disabled:opacity-40">Continue</button>
           )}
           {step === "review" && <button type="button" onClick={submit} disabled={busy} className="tap flex-1 rounded-full bg-forest font-extrabold text-lime disabled:opacity-60">{busy ? "Crunching numbers…" : "Show my offer"}</button>}
         </div>
+        {step === "damage" && damageProblem && defects.length > 0 && <p className="mx-auto mt-1 max-w-xl text-center text-xs text-stone">{damageProblem}</p>}
       </div>
     </div>
   );

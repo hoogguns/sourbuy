@@ -12,6 +12,7 @@ const NAV: [string, string][] = [
   ["/admin/challenges", "Challenges"],
   ["/admin/quotes", "Quotes"],
   ["/admin/orders", "Orders"],
+  ["/admin/photos", "Photos"],
   ["/admin/inventory", "Inventory"],
   ["/admin/pricing", "Buyback pricing"],
   ["/admin/pricing/spot-check", "Spot-check"],
@@ -24,9 +25,12 @@ const NAV: [string, string][] = [
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   await requireAdminPage();
-  const [c] = await db()<{ challenges: number; alerts: number }[]>`
+  const [c] = await db()<{ challenges: number; alerts: number; orders: number; photos: number }[]>`
     select (select count(*)::int from app.price_challenges where status in ('NEW','NEEDS_INFO','IN_REVIEW')) challenges,
-           (select count(*)::int from app.admin_notifications where acknowledged_at is null) alerts`;
+           (select count(*)::int from app.admin_notifications where acknowledged_at is null) alerts,
+           (select count(*)::int from app.transactions where status = 'QUOTE_ACCEPTED') orders,
+           (select count(*)::int from app.photos where review_status = 'NEW') photos`;
+  const badge: Record<string, number> = { "/admin": c.alerts, "/admin/challenges": c.challenges, "/admin/orders": c.orders, "/admin/photos": c.photos };
   return (
     <div className="mx-auto max-w-7xl px-4 pb-16 pt-4">
       <nav aria-label="Admin" className="-mx-4 mb-6 overflow-x-auto border-b border-forest/10 px-4">
@@ -35,8 +39,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             <li key={href}>
               <Link href={href} className="tap relative inline-flex items-center rounded-full px-3 text-sm font-bold text-forest hover:bg-mist">
                 {label}
-                {href === "/admin" && c.alerts > 0 && <Badge n={c.alerts} />}
-                {href === "/admin/challenges" && c.challenges > 0 && <Badge n={c.challenges} />}
+                {badge[href] > 0 && <Badge n={badge[href]} calm={href === "/admin/photos"} />}
               </Link>
             </li>
           ))}
@@ -47,10 +50,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   );
 }
 
-function Badge({ n }: { n: number }) {
+function Badge({ n, calm }: { n: number; calm?: boolean }) {
   return (
-    <span className="relative ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-sour px-1 text-[11px] font-extrabold text-white">
-      <span className="absolute inset-0 rounded-full bg-sour opacity-60 motion-safe:animate-ping" aria-hidden />
+    <span className={`relative ml-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full px-1 text-[11px] font-extrabold ${calm ? "bg-lemon text-forest" : "bg-sour text-white"}`}>
+      {!calm && <span className="absolute inset-0 rounded-full bg-sour opacity-60 motion-safe:animate-ping" aria-hidden />}
       <span className="relative">{n}</span>
     </span>
   );

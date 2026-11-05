@@ -5,7 +5,10 @@ import { actorOf, audit, requireAdmin } from "@/lib/auth";
 import { db, transaction } from "@/lib/db";
 import { newReference, newSecret, sha256 } from "@/lib/security";
 import { parseUsdToCents } from "@/lib/csv";
-import { BUYBACK_STATUSES, RETAIL_ADMIN_STATUSES } from "@/lib/admin/statuses";
+import { BUYBACK_STATUSES, RETAIL_ADMIN_STATUSES, buybackLabel } from "@/lib/admin/statuses";
+import { emailConfigured, sendEmail, siteUrl } from "@/lib/email";
+import { challengeReply, orderAccepted, statusChanged } from "@/lib/email-templates";
+import { invalidateCatalog } from "@/lib/data";
 
 function back(path: string, kind: "ok" | "err", msg: string): never {
   redirect(`${path}${path.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}`);
@@ -41,7 +44,7 @@ export async function respondChallenge(form: FormData) {
   const response = str(form, "response").slice(0, 2000);
   if (decision === "APPROVED" && !revised) back(ret, "err", "Approving needs the revised offer amount.");
   if ((decision === "DECLINED" || decision === "NEEDS_INFO") && !response) back(ret, "err", "Write the customer a sentence or two explaining why.");
-  await transaction(async (tx) => {
+  const contact = await transaction(async (tx) => {
     const [before] = await tx`select status, revised_offer_cents, owner_response from app.price_challenges where id = ${id} for update`;
     if (!before) throw new Error("Unknown challenge");
     const [after] = await tx`update app.price_challenges set status = ${decision},
@@ -51,8 +54,16 @@ export async function respondChallenge(form: FormData) {
     await tx`update app.admin_notifications set acknowledged_at = coalesce(acknowledged_at, now()), read_at = coalesce(read_at, now())
       where type = 'PRICE_CHALLENGE' and ref_id = ${id}`;
     await audit(tx, actorOf(v), "CHALLENGE_" + decision, "price_challenges", id, before, after);
+    const [c] = await tx<{ ticket_ref: string; contact_method: string; email: string | null }[]>`
+      select ch.ticket_ref, ch.contact_method, cu.email from app.price_challenges ch left join app.customers cu on cu.id = ch.customer_id where ch.id = ${id}`;
+    return c;
   });
-  back(ret, "ok", decision === "IN_REVIEW" ? "Marked as in review." : "Saved. Reply to the customer using the contact details shown — automatic email isn't connected yet.");
+  if (decision === "IN_REVIEW" || decision === "CLOSED") back(ret, "ok", decision === "IN_REVIEW" ? "Marked as in review." : "Closed.");
+  if (contact?.contact_method === "EMAIL" && contact.email) {
+    const sent = await sendEmail(contact.email, challengeReply({ ticketRef: contact.ticket_ref, decision: decision as "APPROVED" | "DECLINED" | "NEEDS_INFO", response, revisedCents: revised }), { template: `challenge_${decision.toLowerCase()}`, ref: contact.ticket_ref });
+    back(ret, "ok", sent === "SENT" ? "Saved and emailed to the customer." : sent === "FAILED" ? "Saved, but the email failed. Reply to them by hand." : "Saved. Email isn't connected yet, so reply to them by hand.");
+  }
+  back(ret, "ok", "Saved. They asked for a call or text, so reach out using the details shown.");
 }
 
 /* ───────── buyback orders (transactions) ───────── */
@@ -67,8 +78,8 @@ export async function createBuyback(form: FormData) {
   const name = str(form, "name").slice(0, 120), email = str(form, "email").slice(0, 200), phone = str(form, "phone").slice(0, 30);
   if (!email && !phone) back(ret, "err", "Add an email or phone so we can reach them.");
   if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) back(ret, "err", "That email doesn't look right.");
-  const [q] = await db()<{ standard_offer_cents: number | null; dropoff_offer_cents: number | null; courier_offer_cents: number | null; status: string }[]>`
-    select standard_offer_cents, dropoff_offer_cents, courier_offer_cents, status from app.quotes where id = ${quoteId}`;
+  const [q] = await db()<{ standard_offer_cents: number | null; dropoff_offer_cents: number | null; courier_offer_cents: number | null; status: string; model: string | null }[]>`
+    select standard_offer_cents, dropoff_offer_cents, courier_offer_cents, status, inputs->>'model' model from app.quotes where id = ${quoteId}`;
   if (!q) back(ret, "err", "Unknown quote.");
   const quoted = method === "MAIL_IN" ? q.standard_offer_cents : method === "DROPOFF" ? q.dropoff_offer_cents : q.courier_offer_cents;
   const agreed = str(form, "agreedUsd") ? parseUsdToCents(str(form, "agreedUsd")) : quoted;
@@ -76,20 +87,31 @@ export async function createBuyback(form: FormData) {
   const token = newSecret();
   const txnRef = newReference("TX");
   const idem = str(form, "idem") || newSecret();
-  const created = await transaction(async (tx) => {
-    const [dupe] = await tx<{ txn_ref: string }[]>`select txn_ref from app.transactions where idempotency_key = ${idem}`;
-    if (dupe) return dupe.txn_ref;
-    const [c] = await tx<{ id: string }[]>`insert into app.customers (name, email, phone, purpose) values (${name || null}, ${email || null}, ${phone || null}, 'Buyback transaction') returning id`;
-    const [t] = await tx<{ id: string }[]>`
-      insert into app.transactions (txn_ref, access_token_hash, quote_id, customer_id, method, agreed_offer_cents, status, idempotency_key, retain_until)
-      values (${txnRef}, ${sha256(token)}, ${quoteId}, ${c.id}, ${method}, ${agreed}, 'QUOTE_ACCEPTED', ${idem}, now() + interval '7 years')
-      returning id`;
-    await tx`insert into app.transaction_events (transaction_id, status, note, actor) values (${t.id}, 'QUOTE_ACCEPTED', 'Created by admin', ${actorOf(v)})`;
-    await audit(tx, actorOf(v), "BUYBACK_CREATED", "transactions", t.id, null, { txnRef, method, agreed });
-    return null;
-  });
+  let created: string | null;
+  try {
+    created = await transaction(async (tx) => {
+      const [dupe] = await tx<{ txn_ref: string }[]>`select txn_ref from app.transactions where idempotency_key = ${idem}`;
+      if (dupe) return dupe.txn_ref;
+      const [c] = await tx<{ id: string }[]>`insert into app.customers (name, email, phone, purpose) values (${name || null}, ${email || null}, ${phone || null}, 'Buyback transaction') returning id`;
+      const [t] = await tx<{ id: string }[]>`
+        insert into app.transactions (txn_ref, access_token_hash, quote_id, customer_id, method, agreed_offer_cents, status, idempotency_key, retain_until)
+        values (${txnRef}, ${sha256(token)}, ${quoteId}, ${c.id}, ${method}, ${agreed}, 'QUOTE_ACCEPTED', ${idem}, now() + interval '7 years')
+        returning id`;
+      await tx`insert into app.transaction_events (transaction_id, status, note, actor) values (${t.id}, 'QUOTE_ACCEPTED', 'Created by admin', ${actorOf(v)})`;
+      await audit(tx, actorOf(v), "BUYBACK_CREATED", "transactions", t.id, null, { txnRef, method, agreed });
+      return null;
+    });
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505") back(ret, "err", "This quote already has an open order. Cancel that one first if you need a new one.");
+    throw e;
+  }
   if (created) back(ret, "err", `Already created as ${created}.`);
-  redirect(`/admin/orders/buyback/${txnRef}?ok=${encodeURIComponent("Order created. Send the customer their tracking link (shown once below).")}&link=${encodeURIComponent(`/track/${token}`)}`);
+  let note = "Send the customer their tracking link (shown once below).";
+  if (email) {
+    const sent = await sendEmail(email, orderAccepted({ name: name || "there", txnRef, model: q.model ?? "phone", method: method as "MAIL_IN" | "DROPOFF" | "COURIER", amountCents: agreed, trackUrl: `${siteUrl()}/track/${token}` }), { template: "order_accepted_admin", ref: txnRef });
+    if (sent === "SENT") note = "We emailed them the tracking link. It's also shown once below.";
+  }
+  redirect(`/admin/orders/buyback/${txnRef}?ok=${encodeURIComponent(`Order created. ${note}`)}&link=${encodeURIComponent(`/track/${token}`)}`);
 }
 
 export async function updateBuyback(form: FormData) {
@@ -101,14 +123,37 @@ export async function updateBuyback(form: FormData) {
   if (status === "PAID") back(ret, "err", "“Paid” is only set when the payout provider confirms the money moved. Use “Payout processing” for now.");
   const finalCents = str(form, "finalUsd") ? parseUsdToCents(str(form, "finalUsd")) : null;
   if (str(form, "finalUsd") && finalCents === null) back(ret, "err", "Final offer must be a dollar amount.");
-  await transaction(async (tx) => {
-    const [t] = await tx<{ id: string; status: string; final_offer_cents: number | null }[]>`select id, status, final_offer_cents from app.transactions where txn_ref = ${ref} for update`;
+  const note = str(form, "note").slice(0, 1000) || null;
+  const notify = form.get("notify") === "on";
+  const res = await transaction(async (tx) => {
+    const [t] = await tx<{ id: string; status: string; final_offer_cents: number | null; agreed_offer_cents: number; email: string | null }[]>`
+      select t.id, t.status, t.final_offer_cents, t.agreed_offer_cents, c.email from app.transactions t join app.customers c on c.id = t.customer_id
+      where t.txn_ref = ${ref} for update of t`;
     if (!t) throw new Error("Unknown order");
     await tx`update app.transactions set status = ${status}, final_offer_cents = coalesce(${finalCents}, final_offer_cents) where id = ${t.id}`;
-    await tx`insert into app.transaction_events (transaction_id, status, note, actor) values (${t.id}, ${status}, ${str(form, "note").slice(0, 1000) || null}, ${actorOf(v)})`;
+    await tx`insert into app.transaction_events (transaction_id, status, note, actor) values (${t.id}, ${status}, ${note}, ${actorOf(v)})`;
     await audit(tx, actorOf(v), "BUYBACK_STATUS", "transactions", t.id, { status: t.status, final: t.final_offer_cents }, { status, final: finalCents });
+    return t;
   });
+  if (notify && res.email && (res.status !== status || note || finalCents !== null)) {
+    const sent = await sendEmail(res.email, statusChanged({ txnRef: ref, statusLabel: buybackLabel(status), note, amountCents: finalCents ?? res.final_offer_cents ?? res.agreed_offer_cents }), { template: "status_changed", ref });
+    back(ret, "ok", sent === "SENT" ? "Status updated and the customer was emailed." : `Status updated. ${emailConfigured() ? "The email failed" : "Email isn't connected yet"} — their tracking page shows it either way.`);
+  }
   back(ret, "ok", "Status updated. The customer's tracking page shows it now.");
+}
+
+/* ───────── photos ───────── */
+
+export async function setPhotoReview(form: FormData) {
+  const v = await requireAdmin();
+  const id = str(form, "id");
+  const verdict = str(form, "verdict");
+  const ret = str(form, "return").startsWith("/admin/") ? str(form, "return") : "/admin/photos";
+  if (!uuid(id) || !["OK", "FLAGGED", "NEW"].includes(verdict)) back(ret, "err", "Unknown photo.");
+  await db()`update app.photos set review_status = ${verdict}, reviewed_at = case when ${verdict} = 'NEW' then null else now() end where id = ${id}`;
+  await audit(db(), actorOf(v), "PHOTO_" + verdict, "photos", id);
+  revalidatePath(ret);
+  back(ret, "ok", verdict === "FLAGGED" ? "Flagged. Mention it to the customer before inspection." : "Marked as reviewed.");
 }
 
 /* ───────── retail orders ───────── */
@@ -150,6 +195,7 @@ export async function setQuoting(slug: string, on: boolean) {
   const v = await requireAdmin();
   await db()`update app.device_models set quoting_enabled = ${on}, updated_at = now() where slug = ${slug}`;
   await audit(db(), actorOf(v), on ? "MODEL_QUOTING_ON" : "MODEL_QUOTING_OFF", "device_models", slug);
+  invalidateCatalog();
   revalidatePath("/", "layout");
   back("/admin/catalog", "ok", `${on ? "Enabled" : "Disabled"} instant quotes for ${slug}.`);
 }
@@ -161,26 +207,29 @@ export async function setResearch(id: string, status: "RESOLVED" | "WONT_FIX" | 
   back("/admin/catalog#research", "ok", "Research item updated.");
 }
 
-const LOCKED_SETTINGS = new Set(["admin_email"]);
-
 export async function saveSetting(form: FormData) {
   const v = await requireAdmin();
   const key = str(form, "key");
   const raw = str(form, "value");
   if (!/^[a-z0-9_]{2,60}$/.test(key)) back("/admin/settings", "err", "Setting names are lowercase letters, numbers and underscores.");
-  if (LOCKED_SETTINGS.has(key)) back("/admin/settings", "err", `${key} is informational; admin access is controlled by your account ID, not this value.`);
+  if (key === "realtime_admin_topic") back("/admin/settings", "err", "realtime_admin_topic is generated by the database; changing it would disconnect live alerts.");
   let value: unknown;
   try {
     value = JSON.parse(raw);
   } catch {
     back("/admin/settings", "err", `${key}: not valid JSON. Text needs "quotes"; true/false and numbers don't.`);
   }
+  // admin_email is now editable because it's where alert emails go. It never grants access:
+  // that's still the allow-listed account ID plus a TOTP code.
+  if (key === "admin_email" && (typeof value !== "string" || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)))
+    back("/admin/settings", "err", 'admin_email must be an email in quotes, like "you@example.com".');
   await transaction(async (tx) => {
     const [before] = await tx<{ value: unknown }[]>`select value from app.settings where key = ${key}`;
     await tx`insert into app.settings (key, value, updated_at) values (${key}, ${tx.json(value as never)}, now())
       on conflict (key) do update set value = excluded.value, updated_at = now()`;
     await audit(tx, actorOf(v), "SETTING_SAVED", "settings", key, before?.value ?? null, value);
   });
+  invalidateCatalog();
   revalidatePath("/", "layout");
   back("/admin/settings", "ok", `Saved ${key}.`);
 }

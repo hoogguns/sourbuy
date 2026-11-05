@@ -5,48 +5,69 @@
 | Spec asked for | Built with | Why |
 |---|---|---|
 | PostgreSQL + Prisma | Supabase Postgres + `postgres` driver + SQL migrations | One free vendor. Prisma can't express our triggers, partial unique indexes, or RLS, so SQL is the source of truth either way. |
-| Firebase Auth | Supabase Auth (TOTP MFA) — *iteration 2* | Same project as the database; MFA level (`aal2`) is checkable server-side. |
-| Firebase Realtime / Firestore | Supabase Realtime private channels — *iteration 2* | Channel access is authorized by Postgres policies, so private data never leaks through client subscriptions. |
-| Object storage | Supabase Storage private bucket — *iteration 2* | Same project, signed URLs only. |
-| Host | Render free web service | Commercial use allowed on the free tier (Vercel Hobby is non-commercial). Free instances sleep after ~15 min idle; the first visit after that takes ~30–60 s. |
+| Firebase Auth | Supabase Auth (TOTP MFA) | Same project as the database; MFA level (`aal2`) is checkable server-side. |
+| Firebase Realtime / Firestore | Supabase Realtime **doorbells** (iteration 3) | The database rings a random, unguessable public channel with an *empty* message; the browser then asks our server (which checks who's asking) for the data. Nothing private travels over Realtime, so there are no channel policies to get wrong. Polling stays on as a slow safety net. |
+| Object storage | Supabase Storage private bucket `device-photos` (iteration 3) | Same project. No public or signed URLs: admins view photos through `/api/admin/photo/[id]`, which re-checks access on every image. |
+| Email | Resend HTTP API (iteration 3) | Free tier, one `fetch`, no SDK. Without a key, emails are skipped and logged; nothing breaks. |
+| Host | AWS Lightsail (Ubuntu 24.04, Node 22, Caddy for HTTPS) | Always on, no cold starts. Render is retired. |
 
 All business tables live in the `app` schema, which is **not** exposed through Supabase's auto-generated REST API. Only the server touches it, over `DATABASE_URL`. RLS is enabled on every table and `anon`/`authenticated` have no grants — two locks on the same door.
 
-## First deploy
+## The server
 
-1. **Database** — already created and seeded: Supabase project `sourbuy` (`jsetsksysejqnuqnapgy`, us-west-1).
-   To rebuild from scratch: run `supabase/migrations/0001_schema.sql`, then `npm run seed:build` and run `supabase/seed/seed.sql`. The seed is idempotent.
-2. **Get the DB password** — Supabase dashboard → Project Settings → Database → *Reset database password* (save it in a password manager). Copy the **Transaction pooler** connection string.
-3. **Render** — New → Blueprint → select `hoogguns/sourbuy`. Fill `DATABASE_URL`, `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_CONTACT_EMAIL`.
-4. Open `/api/health` — expect `{"ok":true,"db":"up"}`.
+- Code checkout: `~/sourbuy` (read-only deploy key), secrets in `~/sourbuy/.env.production` (gitignored).
+- Live site: `~/sourbuy-current` → a folder in `~/sourbuy-releases/`, run by `sourbuy.service` on 127.0.0.1:3000.
+- Caddy (`/etc/caddy/Caddyfile`) terminates HTTPS for sourbuy.com and proxies to the app.
 
-## Turning on real offers
+### Automatic deploys (pull-based)
 
-Seeded market values are **PENDING_REVIEW**, so every quote currently says "this one needs a human". That's deliberate: nobody approved those numbers yet. Review them, then approve in the Supabase SQL editor:
+`sourbuy-deploy.timer` runs `scripts/deploy/pull-deploy.sh` every 2 minutes. If `main` moved, it builds the new
+commit into a fresh release folder **while the old one keeps serving**, flips the symlink, restarts, and checks
+`/api/health`. Build failed → nothing changes. Health check failed → the previous release comes straight back.
+A commit that failed isn't retried until something new lands on `main`.
 
-```sql
--- see what you're approving
-select m.name, s.capacity_gb, b.amount_cents/100 as resale_usd, o.notes
-from app.resale_basis b
-join app.device_models m on m.id = b.model_id
-left join app.model_storage s on s.id = b.storage_id
-left join app.price_observations o on o.id = b.derived_from
-where b.status = 'PENDING_REVIEW' order by m.release_date desc;
+| Task | Command (paste one line at a time) |
+|---|---|
+| First-time setup | `cd ~/sourbuy && git pull && bash scripts/deploy/install-autodeploy.sh` |
+| See deploy logs | `journalctl -u sourbuy-deploy -n 50 --no-pager` |
+| Deploy right now | `sudo systemctl start sourbuy-deploy` |
+| Rebuild the same commit | `bash ~/sourbuy/scripts/deploy/pull-deploy.sh --force` |
+| App logs | `journalctl -u sourbuy -n 50 --no-pager` |
+| Roll back by hand | `ls -t ~/sourbuy-releases` then `ln -sfn ~/sourbuy-releases/<older> ~/sourbuy-current && sudo systemctl restart sourbuy` |
 
--- approve the ones you trust (example: everything except thin-data newest models)
-update app.resale_basis b set status = 'APPROVED', approved_at = now()
-from app.device_models m
-where m.id = b.model_id and b.status = 'PENDING_REVIEW'
-  and m.slug not in ('iphone-18-pro', 'iphone-18-pro-max', 'iphone-duo');
-```
+Database migrations are **not** run by the deploy. Apply them first (Supabase SQL editor or the Supabase MCP),
+then merge. Every migration so far is additive, so old code keeps working against the new schema.
 
-## Changing pricing rules
+### Environment changes
 
-Published rule sets are immutable (a trigger enforces it). To change fees, margins, battery or fulfillment percentages: insert version N+1 as `DRAFT`, copy repair rules to it, then in one transaction retire the old version and publish the new. Every existing quote keeps pointing at the version that priced it.
+Edit `~/sourbuy/.env.production`, then `bash ~/sourbuy/scripts/deploy/pull-deploy.sh --force`
+(`NEXT_PUBLIC_*` values are baked in at build time, so a restart alone isn't enough for those).
+
+## Turning features on
+
+| Feature | What to set | Where |
+|---|---|---|
+| Online "Accept offer" | `IMEI_HASH_SECRET` (32+ random chars, never change it later) | `.env.production` |
+| Guided photos | `SUPABASE_SECRET_KEY` (Supabase → Project Settings → API Keys → Secret) | `.env.production` |
+| Customer + alert emails | `RESEND_API_KEY`, `EMAIL_FROM`; verify sourbuy.com in Resend (3 DNS records at your registrar) | `.env.production` + DNS |
+| Magic links at volume | Supabase → Authentication → Emails → SMTP: host `smtp.resend.com`, port 465, user `resend`, password = the Resend API key | Supabase dashboard |
+| Alert emails go to | `admin_email` setting (admin → Settings) | Admin |
+| Realtime alerts and chat | Nothing — on when `NEXT_PUBLIC_SUPABASE_URL` is set and Realtime public channels are allowed (the default) | — |
+
+## Mail-in labels
+
+Accepting a mail-in offer promises a **prepaid label by email**. Until a shipping integration exists, buy the label
+by hand (e.g. Pirate Ship, free account, discounted USPS rates), email it, and set the order to "Awaiting shipment"
+with the tracking number in the note. The new-order alert says "send a label".
 
 ## CI
 
-The GitHub connector used to build this repo can't write workflow files, so CI must be added once by hand: create `.github/workflows/ci.yml` with the contents in `docs/ci.yml.txt`.
+`.github/workflows/ci.yml` runs two jobs on every PR:
+1. **verify** — unit tests, seed generation, production build, whole-repo typecheck.
+2. **e2e** — builds a throwaway Postgres from `supabase/migrations` + the seed (`scripts/ci-db.sh`), approves the
+   non-anomalous market values (standing in for your spot-check), starts the app, and runs Playwright at
+   320 / 375 / 390 / 430 px (full journey: quote → accept → tracking, the damage diagram, sideways-scroll checks)
+   plus 768 / 1440 px layout checks. On failure, the report and screenshots are attached to the run.
 
 ## Backups
 
@@ -57,7 +78,7 @@ The GitHub connector used to build this repo can't write workflow files, so CI m
 pg_dump "$DATABASE_URL_SESSION" --schema=app --no-owner --format=custom -f sourbuy-$(date +%F).dump
 ```
 
-Use the **Session pooler** (port 5432) or direct connection string for `pg_dump`; the transaction pooler doesn't support it. Keep at least 4 weekly dumps somewhere other than Supabase (e.g., an encrypted cloud drive).
+Use the **Session pooler** (port 5432) or direct connection string for `pg_dump`; the transaction pooler doesn't support it. Keep at least 4 weekly dumps somewhere other than Supabase (e.g., an encrypted cloud drive). Photos live in Storage, not in the dump; they expire after 90 days anyway.
 
 ## Restore
 
@@ -68,6 +89,10 @@ pg_restore --no-owner --clean --if-exists -d "$TARGET_URL" sourbuy-YYYY-MM-DD.du
 
 Then re-run the `revoke` block at the end of `0001_schema.sql` to re-lock the schema, and hit `/api/health`.
 
-## Retention jobs (iteration 2)
+## Changing pricing rules
 
-Planned scheduled cleanup: expired `quote_drafts`, `customers.delete_after`, `photos.delete_after`, `visitor_sessions.expires_at`, and `rate_limits` older than a day.
+Published rule sets are immutable (a trigger enforces it). Change them from admin → Buyback pricing: draft → preview → publish. Every existing quote keeps pointing at the version that priced it.
+
+## Retention jobs (still to do)
+
+Planned scheduled cleanup: expired `quote_drafts`, `customers.delete_after`, `photos.delete_after` (rows + Storage objects), `email_log.delete_after`, `visitor_sessions.expires_at`, and `rate_limits` older than a day.
