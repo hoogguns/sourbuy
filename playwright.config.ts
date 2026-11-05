@@ -1,5 +1,6 @@
 import { defineConfig } from "@playwright/test";
 import { STORE_ORIGIN, STORE_SECRET } from "./e2e/store-env";
+import { E2E_HELPER_SECRET } from "./e2e/helper-env";
 
 /**
  * Mobile-first end-to-end tests. Every project is Chromium with a phone viewport, touch and a phone
@@ -28,7 +29,14 @@ export default defineConfig({
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : [
-        { command: "npm run start", url: "http://localhost:3000/api/health", reuseExistingServer: !process.env.CI, timeout: 120_000 },
+        {
+          command: "npm run start",
+          url: "http://localhost:3000/api/health",
+          reuseExistingServer: !process.env.CI,
+          timeout: 120_000,
+          // Helper keys on, with a test-only secret (e2e/helper.spec.ts mints keys with the same one).
+          env: { HELPER_KEY_SECRET: E2E_HELPER_SECRET },
+        },
         // A second copy started the way the Lightsail service starts it (bound to 127.0.0.1), with the
         // hidden store switched on. e2e/store.spec.ts talks to this one.
         {
