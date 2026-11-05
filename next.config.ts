@@ -1,5 +1,10 @@
 import type { NextConfig } from "next";
 
+const supabase = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+// Realtime runs over a websocket to the same host; list the wss:// form explicitly because older
+// Safari versions don't treat https:// in connect-src as covering wss://.
+const supabaseWs = supabase.replace(/^https:/, "wss:");
+
 const securityHeaders = [
   { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -14,7 +19,7 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self'",
-      `connect-src 'self' ${process.env.NEXT_PUBLIC_SUPABASE_URL ?? ""}`.trim(),
+      `connect-src 'self' ${supabase} ${supabase ? supabaseWs : ""}`.trim(),
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -26,8 +31,17 @@ const config: NextConfig = {
   poweredByHeader: false,
   experimental: { serverActions: { bodySizeLimit: "2mb" } },
   reactStrictMode: true,
+  serverExternalPackages: ["sharp"],
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
+  },
+  // Spec names for pages that already exist under a clearer URL: one page, one canonical address.
+  async redirects() {
+    return [
+      { source: "/how-we-grade-phones", destination: "/condition-guide", permanent: true },
+      { source: "/same-day-phone-buyback-utah", destination: "/same-day-utah", permanent: true },
+      { source: "/cracked-glass", destination: "/how-we-price-damage", permanent: true },
+    ];
   },
 };
 
