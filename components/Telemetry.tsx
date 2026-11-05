@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { LogoIcon } from "./Logo";
+import { useDoorbell } from "@/lib/doorbell";
 
 type Consent = { analytics: boolean; messaging: boolean };
 type Msg = { id: string; body: string };
@@ -27,17 +28,22 @@ export function Telemetry() {
   const [consent, setConsent] = useState<Consent | null | undefined>(undefined);
   const [customize, setCustomize] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [rt, setRt] = useState<string | null>(null);
   const seen = useRef(new Set<string>());
   const hidden = pathname.startsWith("/admin");
 
   useEffect(() => setConsent(readConsent()), []);
 
-  const ingest = useCallback((d: { messages?: Msg[] } | null) => {
+  const ingest = useCallback((d: { messages?: Msg[]; rt?: string } | null) => {
+    if (d?.rt) setRt(d.rt);
     if (!d?.messages) return;
     const fresh = d.messages.filter((m) => !seen.current.has(m.id));
     fresh.forEach((m) => seen.current.add(m.id));
     if (fresh.length) setMsgs((prev) => [...prev, ...fresh]);
   }, []);
+
+  // A message from Brandon rings this visitor's doorbell; fetch it right away instead of at the next heartbeat.
+  useDoorbell(consent?.messaging && !hidden ? rt : null, () => { send({ type: "beat", path: location.pathname }).then(ingest); });
 
   // Page views (paths only — the server also strips secret link tokens).
   useEffect(() => {
@@ -66,6 +72,7 @@ export function Telemetry() {
     writeConsent(c);
     setConsent(c);
     setCustomize(false);
+    if (!c.messaging) setRt(null);
     send({ type: "consent", ...c });
   };
 
