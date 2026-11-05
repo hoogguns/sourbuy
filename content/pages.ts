@@ -144,13 +144,40 @@ const BASE_PAGES: ContentPageDef[] = [
     slug: "terms",
     title: "Terms of Service",
     draftNotice: LEGAL_DRAFT,
-    description: "The terms that apply when you get a quote from or sell a device to Sour Buy.",
+    description: "The terms that apply when you use sourbuy.com, get a quote, or sell a device to Sour Buy — including our rules on scraping and automated access.",
     sections: [
+      { h: "Agreeing to these terms", p: ["By using sourbuy.com or getting a quote, you agree to these terms. If you don't agree, please don't use the site."] },
       { h: "Quotes", p: ["Online quotes are estimates based on the information you provide and are valid for 14 days. The final price is confirmed after inspection."] },
       { h: "Ownership", p: ["You must own the device, have the right to sell it, and turn off Activation Lock before sale. We don't buy devices reported lost, stolen, or financed but not yet paid off."] },
       { h: "Inspection differences", p: ["If inspection finds a different condition, we'll present a revised offer with the reason. You can accept it or ask for the device back."] },
       { h: "Payment", p: ["Payment is sent after inspection and is complete only when the payment has actually gone through."] },
       { h: "Price challenges", p: ["We review competing offers in good faith but don't guarantee to match or beat every offer."] },
+      {
+        h: "Our prices are for you, not for harvesting",
+        p: [
+          "The site, its quotes, offer amounts, pricing and the way we calculate them (together, \"our prices\") belong to Sour Buy. We give you a limited, personal, non-commercial permission to use the site to price and sell your own devices. You're welcome to show your quote to anyone helping you decide, or to another buyer to compare offers.",
+          "That permission doesn't cover collecting, copying, republishing, reselling or otherwise using our prices for any commercial purpose. Without our written permission, you may not:",
+        ],
+        list: [
+          "build or update a price list, comparison tool, database or pricing model from our prices or quotes;",
+          "use our prices, quotes or pages to train, tune or feed an AI or machine-learning system;",
+          "frame, mirror or republish any part of the site.",
+        ],
+      },
+      {
+        h: "No robots, scrapers or automated access",
+        p: [
+          "Don't use any robot, spider, scraper, script, headless browser or other automated means to access the site, request quotes, or collect anything from it, and don't help anyone else do so. The only exception is public search engines indexing our public pages while following our robots.txt file.",
+          "Don't get around robots.txt, rate limits, blocks or any other measure we use to limit access. Don't disguise or rotate your identity, IP address or device to avoid them, and don't do anything that puts an unreasonable load on our systems.",
+          "Need lots of numbers for a legitimate reason, like a batch of devices to sell? Ask us. We're friendly about it.",
+        ],
+      },
+      {
+        h: "If these rules are broken",
+        p: [
+          "We may slow down or block access, refuse or cancel quotes and transactions obtained through automated means or in breach of these terms, and end your permission to use the site, at any time and without notice. These rights are in addition to any other remedies the law gives us.",
+        ],
+      },
     ],
   },
   {
