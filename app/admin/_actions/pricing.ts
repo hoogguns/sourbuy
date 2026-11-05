@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { actorOf, audit, requireAdmin } from "@/lib/auth";
 import { db, transaction } from "@/lib/db";
+import { invalidateCatalog } from "@/lib/data";
 import { paramsFromForm } from "@/lib/admin/params";
 import type { RuleSetParams } from "@/lib/pricing/types";
 
@@ -111,11 +112,15 @@ export async function approveAllUnflagged() {
     await audit(tx, actorOf(v), "RESALE_BASIS_BULK_APPROVED", "resale_basis", null, null, { count: rows.length });
     return rows.length;
   });
+  invalidateCatalog();
   revalidatePath("/", "layout");
   back("/admin/pricing/spot-check", "ok", `Published ${n} market values. Those phones now get instant offers. Flagged ones are still waiting for you below.`);
 }
 
-/** Set one market value (and optionally approve or hide it). */
+/**
+ * Set one market value by hand (and optionally approve or hide it). A changed number is locked: the
+ * daily market check never replaces it. Unlock it in Market values to hand it back.
+ */
 export async function saveBasis(form: FormData) {
   const v = await requireAdmin();
   const f = formObj(form);
@@ -124,13 +129,22 @@ export async function saveBasis(form: FormData) {
   const status = f.intent === "hide" ? "PENDING_REVIEW" : "APPROVED";
   if (!Number.isFinite(cents) || cents < 100) back(ret, "err", "Market value must be at least $1.");
   await transaction(async (tx) => {
-    const [before] = await tx`select id, amount_cents, status from app.resale_basis where id = ${f.id} and status <> 'RETIRED'`;
+    const [before] = await tx<{ id: string; amount_cents: number; status: string; storage_id: string | null; origin: string; locked: boolean }[]>`
+      select id, amount_cents, status, storage_id, origin, locked from app.resale_basis where id = ${f.id} and status <> 'RETIRED'`;
     if (!before) throw new Error("Unknown market value");
+    const changed = before.amount_cents !== cents;
+    // Approving a value as it stands doesn't make it "yours"; changing the number does.
+    const manual = changed || before.locked;
     const [after] = await tx`update app.resale_basis set amount_cents = ${cents}, status = ${status},
-      approved_by = ${status === "APPROVED" ? v.userId : null}, approved_at = ${status === "APPROVED" ? new Date() : null}
-      where id = ${f.id} returning id, amount_cents, status`;
+      approved_by = ${status === "APPROVED" ? v.userId : null}, approved_at = ${status === "APPROVED" ? new Date() : null},
+      origin = ${manual ? "MANUAL" : before.origin}, locked = ${manual}, source_id = case when ${manual} then null else source_id end,
+      changed_at = case when ${changed} then now() else changed_at end
+      where id = ${f.id} returning id, amount_cents, status, origin, locked`;
+    if (manual && before.storage_id)
+      await tx`update app.market_proposals set status = 'SUPERSEDED', decided_at = now() where storage_id = ${before.storage_id} and status = 'PENDING'`;
     await audit(tx, actorOf(v), status === "APPROVED" ? "RESALE_BASIS_APPROVED" : "RESALE_BASIS_HIDDEN", "resale_basis", f.id, before, after);
   });
+  invalidateCatalog();
   revalidatePath("/", "layout");
   back(ret, "ok", status === "APPROVED" ? "Saved and live." : "Hidden — customers won't see that storage size until you approve it again.");
 }
