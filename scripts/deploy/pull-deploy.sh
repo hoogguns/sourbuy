@@ -55,15 +55,19 @@ git archive "$TARGET" | tar -x -C "$DIR"
 cp "$REPO/.env.production" "$DIR/.env.production"
 chmod 600 "$DIR/.env.production"
 
-# Reuse dependencies when package.json hasn't changed. cp -al makes hard links: instant, and no extra
-# disk, because both releases point at the same files.
-SRC=""
-if [ -d "$CURRENT/node_modules" ]; then SRC=$(readlink -f "$CURRENT"); elif [ -d "$REPO/node_modules" ]; then SRC=$REPO; fi
-if [ -n "$SRC" ] && cmp -s "$SRC/package.json" "$DIR/package.json"; then
+# Reuse the live release's dependencies when they were installed from this exact package.json.
+# The stamp records what node_modules was really installed from; comparing against the checkout's
+# package.json would be wrong, because the git reset above already updated it.
+# cp -al makes hard links: instant, and no extra disk, because both releases point at the same files.
+STAMP=node_modules/.sourbuy-package.json
+SRC=$(readlink -f "$CURRENT" 2>/dev/null || true)
+if [ -n "$SRC" ] && [ -f "$SRC/$STAMP" ] && cmp -s "$SRC/$STAMP" "$DIR/package.json"; then
   cp -al "$SRC/node_modules" "$DIR/node_modules"
   [ -d "$SRC/.next/cache" ] && mkdir -p "$DIR/.next" && cp -a "$SRC/.next/cache" "$DIR/.next/cache"
 else
+  echo "installing dependencies (package.json changed or first deploy)"
   (cd "$DIR" && npm install --include=dev --no-audit --no-fund --loglevel=error)
+  cp "$DIR/package.json" "$DIR/$STAMP"
 fi
 
 if ! (cd "$DIR" && NODE_OPTIONS=--max-old-space-size=900 npm run build >"$DIR/build.log" 2>&1); then
