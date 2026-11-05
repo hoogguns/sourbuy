@@ -150,10 +150,17 @@ export function forwardedIp(xff: string | null): string | null {
   return first || null;
 }
 
+/** 127.x.x.x and ::1. Caddy always passes the visitor's real address, so these only come from the box itself. */
+export function isLoopback(ip: string): boolean {
+  const n = normIp(ip);
+  return n === "::1" || /^127\.\d+\.\d+\.\d+$/.test(n);
+}
+
 export async function judge(req: { ip: string | null; ua: string; path: string }, d: GuardDeps): Promise<Decision> {
-  // No proxy header: a direct connection to the app port, which only the box itself can make
-  // (the deploy health check, tests). Production traffic always arrives through Caddy.
-  if (!req.ip) return { action: "allow" };
+  // A direct connection to the app port, which only the box itself can make (the deploy health check,
+  // tests). With nothing in front of it, Next fills X-Forwarded-For in with the loopback address itself.
+  // Production traffic always arrives through Caddy, carrying the visitor's real address.
+  if (!req.ip || isLoopback(req.ip)) return { action: "allow" };
   if (req.path === "/api/health") return { action: "allow" };
   if (req.path.startsWith("/api/") && isToolAgent(req.ua)) return { action: "refuse", reason: "tool" };
 

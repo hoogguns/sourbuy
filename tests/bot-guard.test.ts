@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CRAWLERS, TokenBuckets, forwardedIp, isToolAgent, judge, verifyCrawler, type GuardDeps, type Resolver } from "../lib/bot-guard";
+import { CRAWLERS, TokenBuckets, forwardedIp, isLoopback, isToolAgent, judge, verifyCrawler, type GuardDeps, type Resolver } from "../lib/bot-guard";
 
 const google = CRAWLERS[0];
 const notFound = () => Promise.reject(Object.assign(new Error("nope"), { code: "ENOTFOUND" }));
@@ -106,6 +106,15 @@ test("judge: scripting tools are refused on APIs only; health checks and direct 
   assert.equal((await judge({ ip: "198.51.100.5", ua: "curl/8.4.0", path: "/api/health" }, d)).action, "allow");
   assert.equal((await judge({ ip: "198.51.100.6", ua: "curl/8.4.0", path: "/faq" }, d)).action, "allow", "pages: rate limits only");
   for (let i = 0; i < 20; i++) assert.equal((await judge({ ip: null, ua: "curl/8.4.0", path: "/api/quote" }, d)).action, "allow");
+  // Next fills X-Forwarded-For in with the loopback address when nothing sits in front of it.
+  for (const ip of ["127.0.0.1", "::1", "::ffff:127.0.0.1"]) {
+    for (let i = 0; i < 20; i++) assert.equal((await judge({ ip, ua: "curl/8.4.0", path: "/api/quote" }, d)).action, "allow", ip);
+  }
+});
+
+test("loopback addresses are recognised; look-alikes aren't", () => {
+  for (const ip of ["127.0.0.1", "127.1.2.3", "::1", "::ffff:127.0.0.1"]) assert.equal(isLoopback(ip), true, ip);
+  for (const ip of ["128.0.0.1", "10.0.0.1", "198.51.100.4", "::2", "2001:db8::1", "127.0.0.1.evil"]) assert.equal(isLoopback(ip), false, ip);
 });
 
 test("forwarded IP: first address, blank means a direct connection", () => {
