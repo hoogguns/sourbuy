@@ -8,14 +8,14 @@ import { approveAllUnflagged, saveBasis } from "../../_actions/pricing";
 
 interface BasisRow {
   id: string; slug: string; model: string; gb: number | null; amount_cents: number; status: string;
-  note: string | null; retail_cents: number | null; release: Date | null;
+  note: string | null; retail_cents: number | null; release: Date | null; locked: boolean;
 }
 
 export default async function SpotCheckPage({ searchParams }: { searchParams: Promise<{ review?: string; ok?: string; err?: string; q?: string }> }) {
   await requireAdminPage();
   const sp = await searchParams;
   const rows = await db()<BasisRow[]>`
-    select b.id, m.slug, m.name model, s.capacity_gb gb, b.amount_cents, b.status, o.notes note, m.release_date release,
+    select b.id, m.slug, m.name model, s.capacity_gb gb, b.amount_cents, b.status, o.notes note, m.release_date release, b.locked,
       (select price_cents from app.retail_prices rp where rp.model_id = b.model_id and rp.storage_id = b.storage_id and rp.condition is null) retail_cents
     from app.resale_basis b
     join app.device_models m on m.id = b.model_id
@@ -38,7 +38,7 @@ export default async function SpotCheckPage({ searchParams }: { searchParams: Pr
 
   return (
     <div className="space-y-6">
-      <PageTitle sub="Market values come from Swappa average sale prices. Nothing is offered to customers until its market value is approved — unpriced phones and storage sizes are hidden.">
+      <PageTitle sub={<>Every market value offers are priced from. New and changed ones arrive through <Link className="font-bold underline" href="/admin/market">Market values</Link>. Nothing is offered to customers until its value is approved — unpriced phones and storage sizes are hidden. Changing a number here sets it by hand and locks it 🔒, so the daily check never replaces it.</>}>
         Spot-check &amp; publish
       </PageTitle>
       <Flash ok={sp.ok} err={sp.err} />
@@ -48,7 +48,7 @@ export default async function SpotCheckPage({ searchParams }: { searchParams: Pr
           <p className="mb-3 text-sm text-stone">
             Live rules v{pub?.version}: Great condition, 100% battery, unlocked, same-day area. If every row looks right, publish them all. If even one is off, review the full list.
           </p>
-          <Table head={["Phone", "Market (Swappa)", "Mail-in", "Drop-off", "Courier", "Our retail"]}>
+          <Table head={["Phone", "Market value", "Mail-in", "Drop-off", "Courier", "Our retail"]}>
             {preview.map((r, i) => (
               <tr key={r.label}>
                 <Td className="font-semibold">{r.label}</Td>
@@ -85,7 +85,7 @@ export default async function SpotCheckPage({ searchParams }: { searchParams: Pr
           </form>
         ) : (
           <p className="mb-3 text-sm text-stone">
-            These never publish in bulk: storage tiers selling for less than a smaller tier (Swappa data quirk), and new models with only a model-wide average. Set a value you trust, then approve.
+            These never publish in bulk: storage tiers selling for less than a smaller tier (a quirk in the imported data), and new models with only a model-wide average. Set a value you trust, then approve.
           </p>
         )}
         <Table head={["Phone", "Status", "Market value", "Our retail", ""]}>
@@ -93,9 +93,9 @@ export default async function SpotCheckPage({ searchParams }: { searchParams: Pr
             <tr key={r.id}>
               <Td>
                 <span className="font-semibold">{r.model} {r.gb ? gbLabel(r.gb) : "(all sizes)"}</span>
-                {flagged(r) && <span className="block text-xs text-sour">{r.gb === null ? "Model-wide average only — thin data" : "Cheaper than a smaller tier on Swappa"}</span>}
+                {flagged(r) && <span className="block text-xs text-sour">{r.gb === null ? "Model-wide average only — thin data" : "Cheaper than a smaller tier in the imported data"}</span>}
               </Td>
-              <Td><Pill s={r.status} /></Td>
+              <Td><Pill s={r.status} />{r.locked && <span className="block text-xs text-stone">🔒 set by you</span>}</Td>
               <Td>
                 <form id={`b-${r.id}`} action={saveBasis} className="flex items-center gap-1">
                   <input type="hidden" name="id" value={r.id} />

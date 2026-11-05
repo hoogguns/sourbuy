@@ -1,6 +1,6 @@
 import "server-only";
 import { db } from "./db";
-import { marketLabel } from "./market-label";
+import { marketLabel, type MarketOrigin } from "./market-label";
 import type { Territory } from "./territory";
 import type { Adjustment, DefectDef, PricingContext, RepairRule, ResaleBasis, RuleSetParams } from "./pricing/types";
 
@@ -125,11 +125,11 @@ export async function loadPricingContext(
     ) o on true
     where s.model_id = ${modelId}`;
 
-  const bases = await sql<{ id: string; amount_cents: number; gb: number | null; status: string; source_name: string | null; observed_at: Date | null }[]>`
-    select b.id, b.amount_cents, s.capacity_gb gb, b.status, o.source_name, o.observed_at
+  // The label customers see says "Market data" (or "Market estimate") and the day the value last changed.
+  const bases = await sql<{ id: string; amount_cents: number; gb: number | null; status: string; origin: MarketOrigin; changed_at: Date }[]>`
+    select b.id, b.amount_cents, s.capacity_gb gb, b.status, b.origin, b.changed_at
     from app.resale_basis b
     left join app.model_storage s on s.id = b.storage_id
-    left join app.price_observations o on o.id = b.derived_from
     where b.model_id = ${modelId} and b.status <> 'RETIRED'`;
 
   const [color] = await sql<{ adjustment_type: "FIXED" | "PERCENT"; amount: string; min_cents: number | null; max_cents: number | null }[]>`
@@ -156,7 +156,7 @@ export async function loadPricingContext(
     storages: storages.map((s) => ({ gb: s.gb, launchMsrpCents: s.msrp })),
     resaleBases: bases.map<ResaleBasis>((b) => ({
       id: b.id, amountCents: b.amount_cents, storageGb: b.gb, approved: b.status === "APPROVED" || (!!opts.treatPendingAsApproved && b.status === "PENDING_REVIEW"),
-      sourceLabel: marketLabel(b.source_name ? "LEGACY" : "MANUAL", b.observed_at),
+      sourceLabel: marketLabel(b.origin, b.changed_at),
     })),
     colorAdjustment: color
       ? ({ type: color.adjustment_type, amount: Number(color.amount), minCents: color.min_cents ?? undefined, maxCents: color.max_cents ?? undefined } satisfies Adjustment)
