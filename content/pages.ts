@@ -17,8 +17,6 @@ export interface ContentPageDef {
   areaServed?: string;
 }
 
-const LEGAL_DRAFT = "Draft for legal review — not yet reviewed by an attorney.";
-
 const BASE_PAGES: ContentPageDef[] = [
   {
     slug: "how-we-price-damage",
@@ -127,7 +125,6 @@ const BASE_PAGES: ContentPageDef[] = [
   {
     slug: "privacy",
     title: "Privacy Policy",
-    draftNotice: LEGAL_DRAFT,
     description: "How Sour Buy collects, uses, and retains information.",
     sections: [
       { h: "What we collect to give you a quote", p: ["The device details and condition you choose, and your ZIP code to check same-day eligibility. We don't need your name, email, phone number, or IMEI to show a price."] },
@@ -143,7 +140,6 @@ const BASE_PAGES: ContentPageDef[] = [
   {
     slug: "terms",
     title: "Terms of Service",
-    draftNotice: LEGAL_DRAFT,
     description: "The terms that apply when you use sourbuy.com, get a quote, or sell a device to Sour Buy — including our rules on scraping and automated access.",
     sections: [
       { h: "Agreeing to these terms", p: ["By using sourbuy.com or getting a quote, you agree to these terms. If you don't agree, please don't use the site."] },

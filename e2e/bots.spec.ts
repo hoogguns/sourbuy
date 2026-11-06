@@ -56,3 +56,12 @@ test("the terms spell out the no-scraping rule", async ({ page }, info) => {
   await expect(page.getByRole("heading", { name: "No robots, scrapers or automated access" })).toBeVisible();
   await expect(page.getByText("train, tune or feed an AI")).toBeVisible();
 });
+
+test("the legal pages are final: no draft banner", async ({ page }, info) => {
+  test.skip(info.project.name !== "390", "runs once");
+  for (const path of ["/terms", "/privacy"]) {
+    await page.goto(path);
+    await expect(page.locator("h1")).toHaveCount(1);
+    await expect(page.getByText(/draft for legal review|not yet reviewed by an attorney/i), path).toHaveCount(0);
+  }
+});
