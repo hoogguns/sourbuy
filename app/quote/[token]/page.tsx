@@ -157,8 +157,8 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
           </form>
         ) : null}
         {r.status === "OK" && !expired && !q.open_txn && (
-          <Link href={`/challenge/${token}`} className="tap inline-flex items-center justify-center rounded-full bg-lemon px-5 py-3 text-center font-bold text-forest">
-            I think you&rsquo;re trying to rip me off. The other guys offered more.
+          <Link href={`/challenge/${token}`} className="tap inline-flex items-center justify-center rounded-full border-2 border-forest bg-lemon px-5 py-3 text-center font-bold text-forest hover:bg-lime">
+            The other guys offered more. Can you beat it?
           </Link>
         )}
         <div className="flex flex-wrap justify-center gap-4 text-sm">
