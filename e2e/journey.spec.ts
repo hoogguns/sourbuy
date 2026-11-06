@@ -11,6 +11,12 @@ test("quote → accept → tracking, start to finish", async ({ page }) => {
   await expect(page.getByText(/^\$\d/).first()).toBeVisible();
   await expectNoHorizontalScroll(page);
 
+  // The price-challenge link looks like a button (solid border) and leads to the challenge form.
+  const challenge = page.getByRole("link", { name: "The other guys offered more. Can you beat it?" });
+  await expect(challenge).toBeVisible();
+  await expect(challenge).toHaveAttribute("href", /\/challenge\//);
+  expect(await challenge.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("2px");
+
   await page.getByRole("link", { name: "Accept this offer" }).click();
   await expect(page.getByRole("heading", { name: /make it official/ })).toBeVisible();
   await dismissConsent(page);

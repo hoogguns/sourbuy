@@ -81,7 +81,7 @@ const BASE_PAGES: ContentPageDef[] = [
     description: "Got a better offer elsewhere? Send it to us from your Sour Buy quote and a real person will review it.",
     sections: [
       { p: ["Think our offer is low? Challenge us. We can handle constructive criticism. Usually."] },
-      { h: "How it works", p: ["Open your quote and tap “I think you’re trying to rip me off. The other guys offered more.” We attach your device details automatically, so you only tell us who offered more and how much."] },
+      { h: "How it works", p: ["Open your quote and tap “The other guys offered more. Can you beat it?” We attach your device details automatically, so you only tell us who offered more and how much."] },
       { h: "What we compare", p: ["We look at whether the other offer is for the same model, storage and condition, whether it pays in cash on a similar timeline, and whether it comes with strings like store credit or a new contract. When it's a fair comparison and we can beat it without losing money, we will. When we can't, we'll tell you why."] },
       { h: "How fast", p: ["We aim to reply within 12 hours."] },
     ],
