@@ -15,6 +15,8 @@
   --radius-card: 1.5rem;
 }
 
+:root { --header-h: 65px; } /* the sticky site header: 44px tap target + padding + border */
+
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
   body { background: var(--color-cream); color: var(--color-ink); overflow-x: hidden; }
@@ -28,7 +30,27 @@
 /* Sticky action bar that respects the iPhone home indicator */
 .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 
-/* ───────── Hero crack ───────── */
+/* ───────── Hero ───────── */
+/* Phones: headline → phone → everything else, so the whole phone is on screen when you land.
+   Wider screens: text on the left, phone on the right spanning both rows. */
+.hero-grid { display: grid; grid-template-areas: "head" "art" "rest"; }
+.hero-head { grid-area: head; }
+.hero-art { grid-area: art; margin-top: 1.25rem; }
+.hero-rest { grid-area: rest; }
+@media (min-width: 768px) {
+  .hero-grid { grid-template-columns: 1.15fr 1fr; grid-template-rows: auto auto; grid-template-areas: "head art" "rest art"; column-gap: 2.5rem; }
+  .hero-head { align-self: end; }
+  .hero-art { align-self: start; margin-top: 0; } /* top of the column, so it's on screen even on a phone held sideways */
+  .hero-rest { align-self: start; }
+}
+
+/* Sized by screen HEIGHT, so the whole phone fits on landing on every device, from a 320×568 iPhone SE up. */
+.hero-phone-art { aspect-ratio: 300 / 620; height: min(44svh, 26rem); }
+.hero-phone-art svg { display: block; height: 100%; width: 100%; }
+/* Short screens (an iPhone SE with Safari's bars showing is about 548px tall): leave room for the headline. */
+@media (max-height: 700px) and (max-width: 767px) { .hero-phone-art { height: 34svh; } }
+@media (min-width: 768px) { .hero-phone-art { height: min(64vh, 36rem); } }
+
 .crack path { stroke-dasharray: 1; stroke-dashoffset: 1; }
 .is-cracked .crack path { animation: crack-draw 0.42s cubic-bezier(0.15, 0.85, 0.25, 1) forwards; animation-delay: var(--d, 0ms); }
 .is-instant .crack path { stroke-dashoffset: 0; animation: none; }
@@ -48,8 +70,96 @@
 .reveal { opacity: 0; transform: translateY(6px); transition: opacity 0.4s ease 0.35s, transform 0.4s ease 0.35s; }
 .is-cracked .reveal, .is-instant .reveal { opacity: 1; transform: none; }
 
+/* Phone layers the story moves */
+.phone-dead { opacity: 0; transition: opacity 0.5s ease; }
+.phone-glass { transform-box: view-box; transform-origin: 50% 50%; transition: transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.phone-glass-edge { opacity: 0; transition: opacity 0.5s ease; }
+
+/* Soft citrus glow behind the hero, drifting a little as you scroll (where the browser supports scroll-linked CSS) */
+.hero-glow {
+  position: absolute; inset: -10% -20% auto auto; width: min(70vw, 42rem); aspect-ratio: 1; border-radius: 9999px;
+  background: radial-gradient(circle, rgb(198 243 107 / 0.45), rgb(255 243 189 / 0.25) 45%, transparent 70%);
+  pointer-events: none; z-index: -1;
+}
+
+/* ───────── Cracked-glass story: a pinned phone while four beats scroll past ───────── */
+.crack-story-stage {
+  position: sticky; top: var(--header-h); z-index: 1; height: 46svh;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--color-forest);
+  /* fade the bottom edge so the text slides under it instead of hitting a hard line */
+  -webkit-mask-image: linear-gradient(to bottom, #000 88%, transparent);
+  mask-image: linear-gradient(to bottom, #000 88%, transparent);
+}
+.crack-story-phone { position: relative; height: 38svh; aspect-ratio: 300 / 620; }
+.crack-story-phone svg { overflow: visible; } /* the lifted glass may hang past the phone's edge */
+.crack-story-beats { position: relative; z-index: 0; padding-bottom: 20svh; }
+.crack-story-beat { min-height: 70svh; display: flex; align-items: center; }
+.crack-story-beat:first-child { min-height: 55svh; }
+@media (min-width: 768px) {
+  .crack-story-stage { top: var(--header-h); height: calc(100svh - var(--header-h)); -webkit-mask-image: none; mask-image: none; }
+  .crack-story-phone { height: min(70vh, 34rem); }
+  .crack-story-beats { padding-block: 20vh; }
+  .crack-story-beat, .crack-story-beat:first-child { min-height: 80vh; }
+}
+
+.story-tag {
+  position: absolute; left: 50%; bottom: 9%; translate: -50% 0; white-space: nowrap;
+  border-radius: 9999px; padding: 0.4rem 0.85rem; font-size: 0.875rem; font-weight: 800;
+  opacity: 0; transform: translateY(8px) scale(0.96);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+  box-shadow: 0 10px 25px rgb(0 0 0 / 0.25);
+}
+.story-tag-dead { background: var(--color-sour); color: #fff; }
+.story-tag-ok { background: var(--color-lime); color: var(--color-forest); }
+.story-tag-line { background: var(--color-lemon); color: var(--color-forest); }
+
+[data-beat="1"] .phone-dead { opacity: 0.8; }
+[data-beat="1"] .story-tag-dead,
+[data-beat="2"] .story-tag-ok,
+[data-beat="3"] .story-tag-line { opacity: 1; transform: none; }
+[data-beat="2"] .phone-glass { transform: translate(64px, -58px) rotate(8deg); }
+[data-beat="2"] .phone-glass-edge { opacity: 1; }
+
+/* ───────── Reveal on scroll (components/ScrollFX.tsx) ───────── */
+/* Only ever hidden once ScrollFX has run (html[data-fx]), and never for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  [data-reveal] { transition: opacity 0.7s ease, transform 0.7s cubic-bezier(0.2, 0.8, 0.2, 1); transition-delay: calc(var(--i, 0) * 90ms); }
+  html[data-fx="on"] [data-reveal]:not([data-shown]) { opacity: 0; transform: translateY(28px); }
+  html[data-fx="on"] [data-reveal="tilt"]:not([data-shown]) { transform: translateY(28px) rotate(-1.5deg); }
+  html[data-fx="on"] [data-reveal="pop"]:not([data-shown]) { transform: scale(0.94); }
+
+  /* Owner's signature writes itself on */
+  .signature { clip-path: inset(0 0 0 0); transition: clip-path 1.4s cubic-bezier(0.6, 0, 0.3, 1) 0.4s; }
+  html[data-fx="on"] [data-reveal]:not([data-shown]) .signature { clip-path: inset(0 100% 0 0); }
+
+  /* Step numbers pop in after their card */
+  .step-num { transition: transform 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) 0.25s; transition-delay: calc(var(--i, 0) * 90ms + 250ms); }
+  html[data-fx="on"] [data-reveal]:not([data-shown]) .step-num { transform: scale(0.3); }
+}
+
+/* ───────── Scroll-linked extras, only where the browser supports scroll-driven animations ───────── */
+.scroll-progress { display: none; }
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .scroll-progress {
+      display: block; position: fixed; inset: 0 0 auto 0; height: 3px; z-index: 40; pointer-events: none;
+      background: var(--color-lime-deep); transform-origin: 0 50%;
+      animation: grow-x linear both; animation-timeline: scroll(root block);
+    }
+    @keyframes grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+    /* As the hero leaves, the phone drifts up and tips back a touch */
+    .hero-phone-art { animation: phone-exit linear both; animation-timeline: view(); animation-range: exit 0% exit 100%; }
+    @keyframes phone-exit { to { transform: translateY(-12%) rotate(-4deg) scale(0.94); opacity: 0.4; } }
+
+    .hero-glow { animation: glow-drift linear both; animation-timeline: scroll(root block); animation-range: 0 100vh; }
+    @keyframes glow-drift { to { transform: translateY(25%) scale(1.15); opacity: 0.4; } }
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .is-cracked .crack path { animation: none; stroke-dashoffset: 0; }
   .is-cracked .phone-body, .is-cracked .impact-flash { animation: none; }
-  .reveal { transition: none; }
+  .reveal, .phone-dead, .phone-glass, .phone-glass-edge, .story-tag { transition: none; }
 }
