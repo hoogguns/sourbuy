@@ -36,8 +36,16 @@ const FOOTER_LINKS: [string, string][] = [
   ["Accessibility", "/accessibility"],
 ];
 
+/**
+ * The Selling Tech Guides blog is WordPress, served by Caddy beside this app, so it gets a plain <a>:
+ * next/link would prefetch it as if it were one of our pages. Keep the trailing slash: Caddy only
+ * routes "/selling-tech-guides/…" to WordPress.
+ */
+const GUIDES_HREF = "/selling-tech-guides/";
+
 export function SiteFooter() {
   const year = new Date().getFullYear();
+  const linkClass = "tap flex items-center text-sm text-cream/90 hover:text-lime";
   return (
     <footer className="mt-24 bg-forest text-cream">
       <div className="mx-auto max-w-6xl px-4 py-12">
@@ -48,10 +56,11 @@ export function SiteFooter() {
           </div>
           <nav aria-label="Footer" className="grid grid-cols-2 gap-x-8 gap-y-1 sm:grid-cols-3">
             {FOOTER_LINKS.map(([label, href]) => (
-              <Link key={href} href={href} className="tap flex items-center text-sm text-cream/90 hover:text-lime">
+              <Link key={href} href={href} className={linkClass}>
                 {label}
               </Link>
             ))}
+            <a href={GUIDES_HREF} className={linkClass}>Guides</a>
           </nav>
         </div>
         <div className="mt-10 border-t border-cream/15 pt-6 text-sm text-cream/75">

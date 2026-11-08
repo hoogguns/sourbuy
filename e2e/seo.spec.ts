@@ -62,6 +62,18 @@ test("robots.txt shuts out AI-training crawlers but not search engines", async (
   expect(robots).toMatch(/Sitemap: .*\/sitemap\.xml/);
 });
 
+test("the guides blog is wired in: its sitemap in robots.txt, its admin kept out, a footer link", async ({ page, request }, info) => {
+  test.skip(info.project.name !== "390", "runs once");
+  const robots = await (await request.get("/robots.txt")).text();
+  expect(robots).toMatch(/^Sitemap: .*\/selling-tech-guides\/sitemap_index\.xml$/m);
+  const blocked = disallowsFor(robots, "*") ?? [];
+  expect(blocked).toContain("/selling-tech-guides/wp-admin/");
+  expect(blocked, "the blog itself stays crawlable").not.toContain("/selling-tech-guides/");
+  await page.goto("/");
+  const guides = page.getByRole("navigation", { name: "Footer" }).getByRole("link", { name: "Guides", exact: true });
+  await expect(guides).toHaveAttribute("href", "/selling-tech-guides/");
+});
+
 test("sitemap lists the landing pages and old names redirect", async ({ page, request }, info) => {
   test.skip(info.project.name !== "390", "runs once");
   const xml = await (await request.get("/sitemap.xml")).text();
