@@ -60,6 +60,39 @@ Accepting a mail-in offer promises a **prepaid label by email**. Until a shippin
 by hand (e.g. Pirate Ship, free account, discounted USPS rates), email it, and set the order to "Awaiting shipment"
 with the tracking number in the note. The new-order alert says "send a label".
 
+## Selling Tech Guides blog (WordPress)
+
+The blog at **sourbuy.com/selling-tech-guides/** is a separate, free WordPress install on the same Lightsail box.
+It is not part of this repo and the auto-deploy never touches it.
+
+| Piece | Where |
+|---|---|
+| WordPress files | `/var/www/wp/selling-tech-guides` |
+| Database | MySQL/MariaDB on the box, database `wp_guides` (its own user, not Supabase) |
+| Theme | "Sour Buy Guides" block theme (cream / forest / lime, "Get my offer" on every page) |
+| SEO plugin | Rank Math or Yoast; either one publishes `/selling-tech-guides/sitemap_index.xml` |
+
+**Routing (Caddy).** Inside the `sourbuy.com { … }` block, a `handle /selling-tech-guides/*` sends blog requests
+to PHP-FPM with `php_fastcgi`, and everything else still goes to `reverse_proxy 127.0.0.1:3000`. The order of
+`try_files` matters: `{path}index.php {path}/index.php {path} /selling-tech-guides/index.php`. With `{path}` first,
+the folder itself matched and Caddy answered 404 instead of running WordPress. `cat /etc/caddy/Caddyfile` is the
+source of truth; after editing it, run `sudo caddy validate --config /etc/caddy/Caddyfile` and then
+`sudo systemctl reload caddy`.
+
+**What the app does for the blog.** `/robots.txt` is the only robots file on the domain, so `app/robots.ts` lists
+the blog's sitemap and keeps `/selling-tech-guides/wp-admin/` out of search (except `admin-ajax.php`). The site
+footer links to it with a plain `<a>` (not `next/link`), so Next.js never prefetches WordPress pages.
+`bash ~/sourbuy/scripts/check-sitemap.sh` also checks that both sitemaps open.
+
+**Keep WordPress away from the app's secrets.** WordPress runs plugins written by strangers, so:
+- PHP `open_basedir = /var/www/wp:/tmp`, so PHP can't read files outside the blog.
+- `chmod 700 ~` and `chmod 600 ~/sourbuy/.env.production`, so the web server user can't read the app's folder.
+- Keep WordPress, the theme and plugins updated, use a strong admin password, and install as few plugins as possible.
+
+**Backups.** Not covered by the Postgres dump above. Back up both halves:
+`sudo mysqldump wp_guides > wp_guides-$(date +%F).sql` and
+`sudo tar czf wp-files-$(date +%F).tgz -C /var/www/wp selling-tech-guides/wp-content`.
+
 ## CI
 
 `.github/workflows/ci.yml` runs two jobs on every PR:
