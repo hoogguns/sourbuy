@@ -31,8 +31,22 @@ export async function press(l: Locator) {
 }
 
 export async function expectNoHorizontalScroll(page: Page) {
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  expect(overflow, "page is wider than the screen").toBeLessThanOrEqual(0);
+  const { overflow, culprits } = await page.evaluate(() => {
+    const vw = document.documentElement.clientWidth;
+    const overflow = document.documentElement.scrollWidth - vw;
+    if (overflow <= 0) return { overflow, culprits: [] as string[] };
+    // Name the elements that stick out past either edge, skipping anything inside a clipping container.
+    const clipped = (el: Element) => {
+      for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== "visible") return true;
+      return false;
+    };
+    const culprits = [...document.querySelectorAll("body *")]
+      .filter((el) => { const b = el.getBoundingClientRect(); return b.width > 0 && (b.right > vw + 0.5 || b.left < -0.5) && !clipped(el); })
+      .slice(0, 6)
+      .map((el) => { const b = el.getBoundingClientRect(); return `<${el.tagName.toLowerCase()} class="${(el.getAttribute("class") ?? "").slice(0, 60)}"> left ${Math.round(b.left)} right ${Math.round(b.right)}`; });
+    return { overflow, culprits };
+  });
+  expect(overflow, `page is ${overflow}px wider than the ${await page.evaluate(() => document.documentElement.clientWidth)}px screen. Sticking out: ${culprits.join(" | ") || "(nothing found)"}`).toBeLessThanOrEqual(0);
 }
 
 /** Walk the quote wizard from the ZIP to the review screen. Returns at the review step. */
