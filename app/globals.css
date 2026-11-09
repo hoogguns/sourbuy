@@ -17,6 +17,13 @@
 
 :root { --header-h: 65px; } /* the sticky site header: 44px tap target + padding + border */
 
+/* Home page horizontal lock, so a quick, slightly diagonal swipe on a phone can't drag the page sideways:
+   - overflow-x: clip means nothing on the page can make it wider than the screen. `clip` rather than `hidden`
+     because it doesn't create a scroll container, so the pinned story phone keeps working.
+   - touch-action: phones honour vertical swipes and pinch-zoom here, never a sideways pan.
+   Home page only: admin tables elsewhere may legitimately scroll sideways on a phone. */
+.home-lock { overflow-x: clip; touch-action: pan-y pinch-zoom; }
+
 @layer base {
   html { -webkit-text-size-adjust: 100%; }
   body { background: var(--color-cream); color: var(--color-ink); overflow-x: hidden; }
@@ -122,7 +129,7 @@
 [data-beat="1"] .story-tag-dead,
 [data-beat="2"] .story-tag-ok,
 [data-beat="3"] .story-tag-line { opacity: 1; transform: translateX(-50%); }
-[data-beat="2"] .phone-glass { transform: translate(64px, -58px) rotate(8deg); }
+[data-beat="2"] .phone-glass { transform: translate(28px, -72px) rotate(4deg); }
 [data-beat="2"] .phone-glass-edge { opacity: 1; }
 
 /* ───────── Reveal on scroll (components/ScrollFX.tsx) ───────── */
@@ -153,9 +160,10 @@
     }
     @keyframes grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 
-    /* As the hero leaves, the phone drifts up and tips back a touch */
+    /* As the hero leaves, the phone drifts up and fades a little. No rotation: flicking up and down quickly would
+       rock it side to side. */
     .hero-phone-art { animation: phone-exit linear both; animation-timeline: view(); animation-range: exit 0% exit 100%; }
-    @keyframes phone-exit { to { transform: translateY(-12%) rotate(-4deg) scale(0.94); opacity: 0.4; } }
+    @keyframes phone-exit { to { transform: translateY(-10%) scale(0.95); opacity: 0.4; } }
 
     .hero-glow { animation: glow-drift linear both; animation-timeline: scroll(root block); animation-range: 0 100vh; }
     @keyframes glow-drift { to { transform: translateY(25%) scale(1.15); opacity: 0.4; } }
