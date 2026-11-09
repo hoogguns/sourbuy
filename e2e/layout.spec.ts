@@ -18,6 +18,16 @@ for (const path of PAGES) {
   });
 }
 
+test("the whole hero phone is on screen the moment you land", async ({ page }) => {
+  await page.goto("/");
+  const box = await page.locator(".hero-phone-art").boundingBox();
+  const vh = page.viewportSize()!.height;
+  expect(box, "hero phone rendered").not.toBeNull();
+  expect(box!.y, "phone starts below the header, not under it").toBeGreaterThanOrEqual(60);
+  expect(box!.y + box!.height, `phone bottom ${Math.round(box!.y + box!.height)}px is below the ${vh}px screen`).toBeLessThanOrEqual(vh);
+  expect(box!.height, "phone too small to see the crack").toBeGreaterThanOrEqual(150);
+});
+
 test("primary buttons are at least 44px tall", async ({ page }) => {
   await page.goto("/");
   await dismissConsent(page);
