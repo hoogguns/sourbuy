@@ -70,3 +70,94 @@ test("reduced motion: nothing is hidden or animated, and the story still reads",
   }
   await expect(page.getByText("Oops. Still worth more than you think.")).toBeVisible();
 });
+
+// ───────── Selling Tech Guides strip ─────────
+// WordPress isn't running in CI, so these tests answer the strip's two requests themselves.
+const FEED = [
+  { id: 1, link: "http://localhost:3000/selling-tech-guides/cracked-s24/", title: { rendered: "Is a cracked S24 worth fixing&#8217;?" }, excerpt: { rendered: "<p>Short answer: usually not [&hellip;]</p>" }, categories: [6] },
+  { id: 2, link: "http://localhost:3000/selling-tech-guides/wipe-it/", title: { rendered: "Wipe it before you sell it" }, excerpt: { rendered: "<p>Backups, Activation Lock and more.</p>" }, categories: [7] },
+  { id: 3, link: "https://evil.example/selling-tech-guides/nope/", title: { rendered: "Off-site post" }, excerpt: { rendered: "" }, categories: [] },
+  { id: 4, link: "http://localhost:3000/selling-tech-guides/logan/", title: { rendered: "Selling a phone in Logan" }, excerpt: { rendered: "" }, categories: [1] },
+];
+const CATS = [{ id: 1, name: "Uncategorized" }, { id: 6, name: "Cracked &amp; Broken Phones" }, { id: 7, name: "Prep &amp; Privacy" }];
+
+async function answerGuides(page: Page, posts: unknown = FEED, status = 200) {
+  await page.route((url) => url.searchParams.get("rest_route") === "/wp/v2/posts", (r) =>
+    status === 200 ? r.fulfill({ json: posts }) : r.fulfill({ status, body: "error" }));
+  await page.route((url) => url.searchParams.get("rest_route") === "/wp/v2/categories", (r) => r.fulfill({ json: CATS }));
+}
+
+/** Let go of the strip: mouse elsewhere, nothing focused inside it (both pause it, on purpose). */
+async function leaveStrip(page: Page) {
+  await page.mouse.move(1, 1);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+}
+
+test("guides strip: one guide at a time, moves on by itself, and pause and arrows work", async ({ page }, info) => {
+  test.skip(info.project.name !== "390" && info.project.name !== "320", "runs on the smallest and a typical phone");
+  await answerGuides(page);
+  await page.clock.install();
+  await page.goto("/");
+  const strip = page.locator("#guides");
+  await strip.scrollIntoViewIfNeeded();
+  const title = strip.locator(".guide-slide[data-active] h3");
+
+  await expect(title).toHaveText("Is a cracked S24 worth fixing’?");
+  await expect(strip.locator(".guide-slide[data-active]")).toContainText("Cracked & Broken Phones");
+  await expect(strip.locator(".guide-slide")).toHaveCount(3); // the off-site post is dropped
+  await expect(strip.getByText("1 / 3")).toBeVisible();
+  await expect(strip.getByRole("heading", { name: "Wipe it before you sell it" })).toBeHidden(); // one at a time
+  await expect(strip.locator(".guide-slide[data-active]").getByRole("link", { name: /Read the guide/ })).toHaveAttribute("href", "/selling-tech-guides/cracked-s24/");
+  await expectNoHorizontalScroll(page);
+
+  await page.clock.runFor(6100);
+  await expect(title).toHaveText("Wipe it before you sell it"); // moved on by itself
+
+  await strip.getByRole("button", { name: "Pause guides" }).click();
+  await leaveStrip(page);
+  await page.clock.runFor(20_000);
+  await expect(title).toHaveText("Wipe it before you sell it"); // paused stays put
+
+  await strip.getByRole("button", { name: "Next guide" }).click();
+  await expect(title).toHaveText("Selling a phone in Logan");
+  await strip.getByRole("button", { name: "Next guide" }).click();
+  await expect(title).toHaveText("Is a cracked S24 worth fixing’?"); // wraps around
+  await strip.getByRole("button", { name: "Previous guide" }).click();
+  await expect(title).toHaveText("Selling a phone in Logan");
+
+  await strip.getByRole("button", { name: "Play guides" }).click();
+  await leaveStrip(page);
+  await page.clock.runFor(6100);
+  await expect(title).toHaveText("Is a cracked S24 worth fixing’?");
+  await expectNoHorizontalScroll(page);
+});
+
+test("guides strip: if WordPress can't be reached, it offers a link to the guides instead", async ({ page }, info) => {
+  test.skip(info.project.name !== "390", "runs once");
+  await answerGuides(page, FEED, 500);
+  await page.goto("/");
+  const strip = page.locator("#guides");
+  await strip.scrollIntoViewIfNeeded();
+  await expect(strip.getByText("The guides didn’t load just now.")).toBeVisible();
+  await expect(strip.getByRole("link", { name: "Browse the Selling Tech Guides" })).toHaveAttribute("href", "/selling-tech-guides/");
+});
+
+test("guides strip: no guides published yet says so, and reduced motion never moves on by itself", async ({ page }, info) => {
+  test.skip(info.project.name !== "390", "runs once");
+  await answerGuides(page, []);
+  await page.goto("/");
+  await page.locator("#guides").scrollIntoViewIfNeeded();
+  await expect(page.locator("#guides").getByText("New guides are on the way.")).toBeVisible();
+
+  await page.unrouteAll();
+  await answerGuides(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.clock.install();
+  await page.goto("/");
+  const strip = page.locator("#guides");
+  await strip.scrollIntoViewIfNeeded();
+  await expect(strip.getByRole("button", { name: "Play guides" })).toBeVisible(); // starts paused
+  await leaveStrip(page);
+  await page.clock.runFor(20_000);
+  await expect(strip.locator(".guide-slide[data-active] h3")).toHaveText("Is a cracked S24 worth fixing’?");
+});
