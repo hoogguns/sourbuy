@@ -162,8 +162,19 @@
   }
 }
 
+/* ───────── Guides strip (components/GuidesStrip.tsx) ───────── */
+/* Every guide sits in the same grid cell, so the strip is as tall as the tallest one and never jumps.
+   Inactive guides fade and drop a few pixels; nothing moves sideways, so nothing can stick out past the screen. */
+.guide-stage { display: grid; min-height: 9.5rem; }
+.guide-slide {
+  grid-area: 1 / 1; opacity: 0; visibility: hidden; transform: translateY(10px);
+  transition: opacity 0.5s ease, transform 0.5s ease, visibility 0s linear 0.5s;
+}
+.guide-slide[data-active] { opacity: 1; visibility: visible; transform: none; transition-delay: 0s; }
+.guide-fallback { min-height: 9.5rem; }
+
 @media (prefers-reduced-motion: reduce) {
   .is-cracked .crack path { animation: none; stroke-dashoffset: 0; }
   .is-cracked .phone-body, .is-cracked .impact-flash { animation: none; }
-  .reveal, .phone-dead, .phone-glass, .phone-glass-edge, .story-tag { transition: none; }
+  .reveal, .phone-dead, .phone-glass, .phone-glass-edge, .story-tag, .guide-slide { transition: none; }
 }

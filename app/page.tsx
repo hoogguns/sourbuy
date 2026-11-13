@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CrackStory } from "@/components/CrackStory";
+import { GuidesStrip } from "@/components/GuidesStrip";
 import { HeroPhone } from "@/components/HeroPhone";
 import { ModelSearch } from "@/components/ModelSearch";
 import { ScrollFX } from "@/components/ScrollFX";
@@ -151,6 +152,11 @@ export default function Home() {
           ))}
         </ul>
       </section>
+
+      {/* SELLING TECH GUIDES: the latest posts from the blog, one at a time */}
+      <div data-reveal>
+        <GuidesStrip />
+      </div>
 
       {/* FAQ */}
       <section className="mx-auto max-w-3xl px-4 py-8" aria-labelledby="faq">
