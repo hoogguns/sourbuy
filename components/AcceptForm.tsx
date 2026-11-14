@@ -2,6 +2,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ATTESTATIONS, PAYOUT_METHODS } from "@/lib/accept-copy";
+import { US_STATES } from "@/lib/shipping/states";
 
 export interface AcceptOption { method: "MAIL_IN" | "DROPOFF" | "COURIER"; label: string; cents: number; how: string }
 
@@ -38,6 +39,10 @@ export function AcceptForm({ token, options, defaultEmail, financingWarning }: {
           token, method, attest, idem: idem.current,
           name: f.get("name"), email: f.get("email"), phone: f.get("phone") ?? "", imei: f.get("imei"),
           payoutMethod: payout, payoutHandle: f.get("payoutHandle"),
+          // Mail-in only: it goes on the prepaid USPS label.
+          address: method === "MAIL_IN"
+            ? { street1: f.get("street1"), street2: f.get("street2") ?? "", city: f.get("city"), state: f.get("state"), zip: f.get("zip") }
+            : undefined,
         }),
       });
       const d = await r.json().catch(() => ({}));
@@ -88,6 +93,33 @@ export function AcceptForm({ token, options, defaultEmail, financingWarning }: {
           <input name="phone" type="tel" inputMode="tel" autoComplete="tel" className={`${field} mt-1`} />
         </label>
       </fieldset>
+
+      {method === "MAIL_IN" && (
+        <fieldset className="space-y-4">
+          <legend className="text-lg font-extrabold text-forest">Where are you mailing it from?</legend>
+          <p className="text-sm text-ink/70">This goes on your free prepaid USPS label, so it can find its way back to you if anything goes wrong.</p>
+          <label className="block"><span className="font-semibold">Street address</span>
+            <input name="street1" autoComplete="address-line1" className={`${field} mt-1`} aria-invalid={!!err("address")} />
+          </label>
+          <label className="block"><span className="font-semibold">Apt, suite, unit <span className="font-normal text-stone">(optional)</span></span>
+            <input name="street2" autoComplete="address-line2" className={`${field} mt-1`} />
+          </label>
+          <label className="block"><span className="font-semibold">City</span>
+            <input name="city" autoComplete="address-level2" className={`${field} mt-1`} aria-invalid={!!err("address")} />
+          </label>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="block"><span className="font-semibold">State</span>
+              <select name="state" autoComplete="address-level1" defaultValue="UT" className={`${field} mt-1`}>
+                {US_STATES.map((s) => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </label>
+            <label className="block"><span className="font-semibold">ZIP</span>
+              <input name="zip" inputMode="numeric" autoComplete="postal-code" maxLength={10} className={`${field} mt-1`} aria-invalid={!!err("address")} />
+            </label>
+          </div>
+          {err("address") && <span className="text-sm font-semibold text-sour">{err("address")}</span>}
+        </fieldset>
+      )}
 
       <fieldset className="space-y-2">
         <legend className="text-lg font-extrabold text-forest">The phone&rsquo;s IMEI</legend>
