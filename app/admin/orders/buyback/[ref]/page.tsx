@@ -11,6 +11,9 @@ import { updateBuyback } from "../../../_actions/ops";
 import { cancelBuybackLabel, makeBuybackLabel } from "../../../_actions/shipping";
 import { US_STATES, uspsTrackingUrl } from "@/lib/shipping/core";
 import { shippoMode } from "@/lib/shipping/shippo";
+import { checkPayoutAction, payBuybackAction, recordManualPayoutAction } from "../../../_actions/payouts";
+import { PAYOUT_LABEL, toRecipient } from "@/lib/payments/core";
+import { paypalMode } from "@/lib/payments/paypal";
 
 interface Txn {
   id: string; txn_ref: string; status: string; method: string; agreed_offer_cents: number; final_offer_cents: number | null;
@@ -19,6 +22,15 @@ interface Txn {
   payout_preference: { method?: string; handle?: string } | null; attestations: Record<string, unknown>; photos: number;
   ship_from: Record<string, string> | null;
 }
+
+interface Payout {
+  provider: string; status: string; amount_cents: number; wallet: string | null; receiver: string | null; attempt: number; batch_id: string | null;
+  provider_ref: string | null; provider_status: string | null; last_error: string | null; confirmed_at: Date | null; updated_at: Date;
+}
+
+const PAYABLE = ["INSPECTION_COMPLETED", "PAYOUT_APPROVED", "PAYOUT_PROCESSING", "ACTION_REQUIRED"];
+const WALLET_NAME: Record<string, string> = { PAYPAL: "PayPal", VENMO: "Venmo" };
+const HOW_NAME: Record<string, string> = { CASH: "in cash", ZELLE: "by Zelle", OTHER: "by hand" };
 
 interface Stock {
   id: string; stock_ref: string; status: string; condition: RetailCondition; price_override_cents: number | null;
@@ -46,6 +58,14 @@ export default async function BuybackOrderPage({ params, searchParams }: { param
       coalesce((select json_agg(json_build_object('condition', rp.condition, 'priceCents', rp.price_cents)) from app.retail_prices rp
         where rp.model_id = i.model_id and rp.storage_id = i.storage_id), '[]') prices
     from app.inventory_items i where i.source_transaction_id = ${t.id}`;
+  const [payout] = await db()<Payout[]>`
+    select provider, status, amount_cents, wallet, receiver, attempt, batch_id, provider_ref, provider_status, last_error, confirmed_at, updated_at
+    from app.payouts where transaction_id = ${t.id}`;
+  const recipient = toRecipient(t.payout_preference?.method, t.payout_preference?.handle);
+  const owed = t.final_offer_cents ?? t.agreed_offer_cents;
+  const ppMode = paypalMode();
+  const inFlight = payout && ["PENDING", "PROCESSING"].includes(payout.status);
+  const payable = PAYABLE.includes(t.status) && (t.status !== "ACTION_REQUIRED" || !!payout) && payout?.status !== "CONFIRMED";
   const stockPrice = stock ? resolveItemPrice({ priceOverrideCents: stock.price_override_cents, condition: stock.condition }, stock.prices) : null;
   const labels = t.method === "MAIL_IN"
     ? await db()<{ id: string; tracking_number: string; label_url: string; status: string; service: string | null; rate_cents: number | null; test_mode: boolean; created_at: Date }[]>`
@@ -118,7 +138,7 @@ export default async function BuybackOrderPage({ params, searchParams }: { param
           <p className="text-3xl font-extrabold text-forest">{usd(t.final_offer_cents ?? t.agreed_offer_cents)}</p>
           <p className="text-sm text-stone">Agreed {usd(t.agreed_offer_cents)}{t.final_offer_cents !== null && ` · after inspection ${usd(t.final_offer_cents)}`}</p>
           <p className="mt-2 text-sm">Pay to: {t.payout_preference?.method ? `${t.payout_preference.method.toLowerCase()} · ${t.payout_preference.handle}` : "ask the customer"}</p>
-          <p className="mt-1 text-sm">Payout: {t.payout_status ? t.payout_status.toLowerCase() : "not started — no payout provider connected yet"}</p>
+          <p className="mt-1 text-sm">Payout: {payout ? PAYOUT_LABEL[payout.status] ?? payout.status.toLowerCase() : "not started"}</p>
         </Card>
         <Card title="Customer">
           <p>{t.name}</p>
@@ -129,6 +149,78 @@ export default async function BuybackOrderPage({ params, searchParams }: { param
           <Link className="mt-2 inline-block text-sm font-bold underline" href={`/admin/quotes/${t.quote_id}`}>See the quote and photos</Link>
         </Card>
       </div>
+      <Card title="Pay the seller">
+        {payout?.status === "CONFIRMED" ? (
+          <p>
+            <strong className="text-forest">Paid {usd(payout.amount_cents)}</strong>{" "}
+            {payout.provider === "MANUAL" ? HOW_NAME[payout.provider_status ?? ""] ?? "by hand" : `by ${WALLET_NAME[payout.wallet ?? ""] ?? "PayPal"} to ${payout.receiver}`}
+            {payout.confirmed_at && ` · ${payout.confirmed_at.toLocaleString("en-US", { timeZone: "America/Denver" })}`}
+            <span className="block text-sm text-stone">
+              {payout.provider === "MANUAL" ? `Reference: ${payout.last_error ?? "—"}` : `PayPal item ${payout.provider_ref}`}
+              {payout.provider_status && payout.provider !== "MANUAL" && payout.provider_status !== "SUCCESS" ? ` · PayPal now says ${payout.provider_status.toLowerCase()}` : ""}
+            </span>
+          </p>
+        ) : (
+          <div className="space-y-3">
+            {payout && (
+              <p className="text-sm">
+                {payout.provider === "PAYPAL" ? `${WALLET_NAME[payout.wallet ?? ""] ?? "PayPal"} → ${payout.receiver}` : "By hand"} · {usd(payout.amount_cents)} · <strong>{PAYOUT_LABEL[payout.status] ?? payout.status}</strong>
+                {payout.provider_status && ` (PayPal: ${payout.provider_status.toLowerCase()})`} · attempt {payout.attempt}
+                {payout.last_error && <span className="mt-1 block rounded-lg bg-lemon p-2">{payout.last_error}</span>}
+              </p>
+            )}
+            {!payable ? (
+              <p className="text-stone">{t.status === "CANCELLED" ? "Cancelled — nothing to pay." : "Pay once inspection is done: set the status to “Inspection completed” (with the final price if it changed)."}</p>
+            ) : !ppMode ? (
+              <p className="text-sm text-stone">PayPal isn&rsquo;t connected yet, so payouts can&rsquo;t be sent from here — see <Link className="underline" href="/admin/payouts">Admin → Payouts</Link>. You can still record a cash or Zelle payment below.</p>
+            ) : !recipient ? (
+              <p className="text-sm text-stone">
+                {t.payout_preference?.method === "ZELLE" ? "They asked for Zelle, which PayPal can't send. Pay from your bank, then record it below." : "We can't pay that account automatically. Ask the customer for their PayPal email, or Venmo phone / @username."}
+              </p>
+            ) : payout?.status === "PROCESSING" ? null : (
+              <form action={payBuybackAction} className="space-y-3">
+                <input type="hidden" name="ref" value={t.txn_ref} />
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" name="confirm" required className="mt-0.5 h-5 w-5 shrink-0" />
+                  <span>I inspected the phone and <strong>{usd(payout?.status === "PENDING" ? payout.amount_cents : owed)}</strong> to {WALLET_NAME[recipient.wallet]} <strong>{recipient.receiver}</strong> is right.</span>
+                </label>
+                <SubmitButton confirm={`Send ${usd(payout?.status === "PENDING" ? payout.amount_cents : owed)} to ${WALLET_NAME[recipient.wallet]} ${recipient.receiver}?`}>
+                  {payout?.status === "PENDING" ? "Send again (safe — PayPal never pays it twice)" : `Pay ${usd(owed)} by ${WALLET_NAME[recipient.wallet]}`}
+                </SubmitButton>
+                {ppMode === "sandbox" && <p className="text-xs text-stone">PayPal sandbox: no real money moves.</p>}
+              </form>
+            )}
+            {payout?.provider === "PAYPAL" && payout.batch_id && (
+              <form action={checkPayoutAction}>
+                <input type="hidden" name="ref" value={t.txn_ref} />
+                <SubmitButton>Check with PayPal</SubmitButton>
+                <span className="ml-2 text-xs text-stone">It updates by itself when PayPal confirms; this just looks now.</span>
+              </form>
+            )}
+            {payable && !inFlight && (
+              <details className="rounded-xl border border-mist p-3">
+                <summary className="cursor-pointer text-sm font-bold">Paid another way (cash at drop-off, Zelle)?</summary>
+                <form action={recordManualPayoutAction} className="mt-3 space-y-3">
+                  <input type="hidden" name="ref" value={t.txn_ref} />
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field label="How">
+                      <select name="how" className={inputCls} defaultValue={t.method === "MAIL_IN" ? "ZELLE" : "CASH"}>
+                        <option value="CASH">Cash</option><option value="ZELLE">Zelle</option><option value="OTHER">Other</option>
+                      </select>
+                    </Field>
+                    <Field label="Reference" hint="Zelle confirmation number, “cash at Ogden drop-off”…"><input name="reference" required minLength={2} maxLength={200} className={inputCls} /></Field>
+                  </div>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" name="confirm" required className="mt-0.5 h-5 w-5 shrink-0" />
+                    <span>I paid <strong>{usd(owed)}</strong> and the money has left my account.</span>
+                  </label>
+                  <SubmitButton confirm={`Record ${usd(owed)} as paid? This marks the order paid.`}>Record payment</SubmitButton>
+                </form>
+              </details>
+            )}
+          </div>
+        )}
+      </Card>
       <Card title="In the store">
         {stock ? (
           <p>
