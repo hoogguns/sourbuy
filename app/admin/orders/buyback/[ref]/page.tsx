@@ -8,12 +8,16 @@ import { resolveItemPrice, type RetailCondition } from "@/lib/retail/pricing";
 import { Card, Field, Flash, PageTitle, Pill, SubmitButton, Table, Td, inputCls } from "@/components/admin/ui";
 import { CopyText } from "@/components/admin/CopyText";
 import { updateBuyback } from "../../../_actions/ops";
+import { cancelBuybackLabel, makeBuybackLabel } from "../../../_actions/shipping";
+import { US_STATES, uspsTrackingUrl } from "@/lib/shipping/core";
+import { shippoMode } from "@/lib/shipping/shippo";
 
 interface Txn {
   id: string; txn_ref: string; status: string; method: string; agreed_offer_cents: number; final_offer_cents: number | null;
   quote_id: string; quote_number: string; model: string | null; name: string | null; email: string | null; phone: string | null;
   created_at: Date; payout_status: string | null; imei_last4: string | null; same_day_requested: boolean;
   payout_preference: { method?: string; handle?: string } | null; attestations: Record<string, unknown>; photos: number;
+  ship_from: Record<string, string> | null;
 }
 
 interface Stock {
@@ -27,7 +31,7 @@ export default async function BuybackOrderPage({ params, searchParams }: { param
   const sp = await searchParams;
   const [t] = await db()<Txn[]>`
     select t.id, t.txn_ref, t.status, t.method, t.agreed_offer_cents, t.final_offer_cents, t.quote_id, t.created_at, t.imei_last4,
-      t.same_day_requested, t.payout_preference, t.attestations,
+      t.same_day_requested, t.payout_preference, t.attestations, t.ship_from,
       q.quote_number, q.inputs->>'model' model, c.name, c.email, c.phone, p.status payout_status,
       (select count(*)::int from app.photos ph where ph.quote_id = t.quote_id) photos
     from app.transactions t join app.quotes q on q.id = t.quote_id join app.customers c on c.id = t.customer_id
@@ -43,6 +47,12 @@ export default async function BuybackOrderPage({ params, searchParams }: { param
         where rp.model_id = i.model_id and rp.storage_id = i.storage_id), '[]') prices
     from app.inventory_items i where i.source_transaction_id = ${t.id}`;
   const stockPrice = stock ? resolveItemPrice({ priceOverrideCents: stock.price_override_cents, condition: stock.condition }, stock.prices) : null;
+  const labels = t.method === "MAIL_IN"
+    ? await db()<{ id: string; tracking_number: string; label_url: string; status: string; service: string | null; rate_cents: number | null; test_mode: boolean; created_at: Date }[]>`
+        select id, tracking_number, label_url, status, service, rate_cents, test_mode, created_at from app.shipping_labels where transaction_id = ${t.id} order by created_at desc`
+    : [];
+  const live = labels.find((l) => !["CANCELLED", "REFUND_REQUESTED", "REFUNDED"].includes(l.status));
+  const canLabel = !live && ["QUOTE_ACCEPTED", "AWAITING_SHIPMENT", "ACTION_REQUIRED"].includes(t.status);
   const link = sp.link?.startsWith("/track/") ? sp.link : null;
   const attestedAt = typeof t.attestations?.at === "string" ? new Date(t.attestations.at) : null;
 
@@ -56,8 +66,52 @@ export default async function BuybackOrderPage({ params, searchParams }: { param
           <CopyText path={link} />
         </Card>
       )}
-      {t.status === "QUOTE_ACCEPTED" && t.method === "MAIL_IN" && (
-        <p className="rounded-xl bg-lemon p-3 text-sm font-semibold">Next: buy a prepaid label, email it to the customer, then set the status to &ldquo;Awaiting shipment&rdquo; with the tracking number in the note.</p>
+      {t.status === "QUOTE_ACCEPTED" && t.method === "MAIL_IN" && !live && (
+        <p className="rounded-xl bg-lemon p-3 text-sm font-semibold">Next: make the prepaid USPS label below. The customer&rsquo;s tracking page shows it the moment it&rsquo;s made.</p>
+      )}
+      {t.method === "MAIL_IN" && (
+        <Card title="Prepaid USPS label">
+          {live ? (
+            <div className="space-y-2">
+              <p>
+                <a className="font-bold text-forest underline" href={live.label_url} target="_blank" rel="noopener noreferrer">Open the label</a>
+                {" "}· <a className="font-mono text-sm underline" href={uspsTrackingUrl(live.tracking_number)} target="_blank" rel="noopener noreferrer">{live.tracking_number}</a> <Pill s={live.status} />
+              </p>
+              <p className="text-sm text-stone">{live.service} · pay-on-use: {usd(live.rate_cents)} only if USPS scans it{live.test_mode ? " · test label" : ""}. USPS scans move this order along by themselves (in transit → device received).</p>
+              {["CREATED", "PRE_TRANSIT"].includes(live.status) && (
+                <form action={cancelBuybackLabel}>
+                  <input type="hidden" name="labelId" value={live.id} />
+                  <input type="hidden" name="ref" value={t.txn_ref} />
+                  <SubmitButton confirm="Cancel this label? It was never scanned, so it costs nothing. You can make a new one after.">Cancel label</SubmitButton>
+                </form>
+              )}
+            </div>
+          ) : canLabel ? (
+            <form action={makeBuybackLabel} className="space-y-3">
+              <input type="hidden" name="ref" value={t.txn_ref} />
+              <p className="text-sm text-stone">
+                {shippoMode() ? "Ships from the customer's address below to the address on Admin → Shipping." : "Shippo isn't connected yet — see Admin → Shipping."}
+                {" "}Leave the address as it is, or correct it first.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field label="Name"><input name="shipName" defaultValue={t.ship_from?.name ?? t.name ?? ""} className={inputCls} /></Field>
+                <Field label="Street"><input name="street1" defaultValue={t.ship_from?.street1 ?? ""} className={inputCls} /></Field>
+                <Field label="Apt / unit"><input name="street2" defaultValue={t.ship_from?.street2 ?? ""} className={inputCls} /></Field>
+                <Field label="City"><input name="city" defaultValue={t.ship_from?.city ?? ""} className={inputCls} /></Field>
+                <Field label="State">
+                  <select name="state" defaultValue={t.ship_from?.state ?? "UT"} className={inputCls}>{US_STATES.map((s) => <option key={s} value={s}>{s}</option>)}</select>
+                </Field>
+                <Field label="ZIP"><input name="zip" defaultValue={t.ship_from?.zip ?? ""} inputMode="numeric" className={inputCls} /></Field>
+              </div>
+              <SubmitButton>Make the prepaid label</SubmitButton>
+            </form>
+          ) : (
+            <p className="text-stone">No label needed at this stage.</p>
+          )}
+          {labels.filter((l) => l !== live).length > 0 && (
+            <p className="mt-3 text-xs text-stone">Earlier: {labels.filter((l) => l !== live).map((l) => `${l.tracking_number} (${l.status.toLowerCase()})`).join(", ")}</p>
+          )}
+        </Card>
       )}
       <div className="grid gap-4 md:grid-cols-2">
         <Card title="Money">

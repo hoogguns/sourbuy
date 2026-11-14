@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { ATTESTATIONS } from "./accept-copy";
+import { US_STATES } from "./shipping/states";
 
 export { ATTESTATIONS, PAYOUT_METHODS } from "./accept-copy";
 
@@ -41,6 +42,16 @@ export const challengeSchema = z
   .refine((v) => v.contactMethod !== "EMAIL" || !!v.email, { message: "Add an email so we can reply", path: ["email"] })
   .refine((v) => !["SMS", "PHONE"].includes(v.contactMethod) || !!v.phone, { message: "Add a phone number so we can reply", path: ["phone"] });
 
+/** A US street address for a USPS label (the customer's on accept; ours on Admin → Shipping). */
+export const shipAddressSchema = z.object({
+  street1: z.string().trim().min(3, "Add your street address").max(100),
+  street2: z.string().trim().max(100).optional().or(z.literal("")),
+  city: z.string().trim().min(2, "Add your city").max(60),
+  state: z.enum(US_STATES, { message: "Pick your state" }),
+  zip: z.string().trim().regex(/^\d{5}(-\d{4})?$/, "ZIP is 5 digits"),
+});
+export type ShipAddressInput = z.infer<typeof shipAddressSchema>;
+
 export const acceptSchema = z
   .object({
     token: z.string().regex(/^[A-Za-z0-9_-]{30,80}$/),
@@ -53,7 +64,10 @@ export const acceptSchema = z
     payoutHandle: z.string().trim().min(3, "Tell us where to send the money").max(120),
     attest: z.object(Object.fromEntries(ATTESTATIONS.map(([k]) => [k, z.literal(true)])) as Record<(typeof ATTESTATIONS)[number][0], z.ZodLiteral<true>>),
     idem: z.string().regex(/^[A-Za-z0-9_-]{16,80}$/),
+    /** Mail-in only: where the phone ships from. It goes on the prepaid USPS label. */
+    address: shipAddressSchema.optional(),
   })
+  .refine((v) => v.method !== "MAIL_IN" || !!v.address, { message: "Add the address you'll mail it from", path: ["address"] })
   .refine(
     (v) => {
       // A handle made only of digits must be a US phone number (Zelle). Anything else that's all digits
