@@ -120,7 +120,7 @@ test("mail-in: a pay-on-use USPS label is made on accept, and USPS scans move th
     await page.goto(track);
     await expect(page.getByRole("heading", { level: 1, name: "Device received" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Print my USPS label" })).toHaveCount(0);
-    await expect(page.getByText(l.tracking_number)).toBeVisible();
+    await expect(page.getByRole("link", { name: l.tracking_number })).toBeVisible();
   } finally {
     await sql`update app.settings set value = 'null'::jsonb where key = 'receiving_address'`.catch(() => {});
     await sql.end();
