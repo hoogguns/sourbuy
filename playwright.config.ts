@@ -2,6 +2,7 @@ import { defineConfig } from "@playwright/test";
 import { STORE_ORIGIN, STORE_SECRET } from "./e2e/store-env";
 import { E2E_HELPER_SECRET } from "./e2e/helper-env";
 import { E2E_SHIPPO_TOKEN, MOCK_SHIPPO_ORIGIN, MOCK_SHIPPO_PORT } from "./e2e/shippo-env";
+import { E2E_PAYPAL_CLIENT_ID, E2E_PAYPAL_SECRET, E2E_PAYPAL_WEBHOOK_ID, MOCK_PAYPAL_ORIGIN, MOCK_PAYPAL_PORT } from "./e2e/paypal-env";
 
 /**
  * Mobile-first end-to-end tests. Every project is Chromium with a phone viewport, touch and a phone
@@ -38,14 +39,24 @@ export default defineConfig({
           reuseExistingServer: !process.env.CI,
           timeout: 30_000,
         },
+        // A fake PayPal (e2e/mock-paypal.mjs) for seller payouts and their webhooks (e2e/payouts.spec.ts).
+        {
+          command: `node e2e/mock-paypal.mjs ${MOCK_PAYPAL_PORT}`,
+          url: `${MOCK_PAYPAL_ORIGIN}/health`,
+          reuseExistingServer: !process.env.CI,
+          timeout: 30_000,
+        },
         {
           command: "npm run start",
           url: "http://localhost:3000/api/health",
           reuseExistingServer: !process.env.CI,
           timeout: 120_000,
           // Helper keys on, with a test-only secret (e2e/helper.spec.ts mints keys with the same one).
-          // Shipping on, pointed at the fake Shippo (e2e/shipping.spec.ts).
-          env: { HELPER_KEY_SECRET: E2E_HELPER_SECRET, SHIPPO_API_TOKEN: E2E_SHIPPO_TOKEN, SHIPPO_API_BASE: MOCK_SHIPPO_ORIGIN },
+          // Shipping on, pointed at the fake Shippo (e2e/shipping.spec.ts). Payouts on, pointed at the fake PayPal.
+          env: {
+            HELPER_KEY_SECRET: E2E_HELPER_SECRET, SHIPPO_API_TOKEN: E2E_SHIPPO_TOKEN, SHIPPO_API_BASE: MOCK_SHIPPO_ORIGIN,
+            PAYPAL_CLIENT_ID: E2E_PAYPAL_CLIENT_ID, PAYPAL_CLIENT_SECRET: E2E_PAYPAL_SECRET, PAYPAL_WEBHOOK_ID: E2E_PAYPAL_WEBHOOK_ID, PAYPAL_API_BASE: MOCK_PAYPAL_ORIGIN,
+          },
         },
         // A second copy started the way the Lightsail service starts it (bound to 127.0.0.1), with the
         // hidden store switched on. e2e/store.spec.ts talks to this one.
