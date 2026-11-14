@@ -1,6 +1,7 @@
 import { defineConfig } from "@playwright/test";
 import { STORE_ORIGIN, STORE_SECRET } from "./e2e/store-env";
 import { E2E_HELPER_SECRET } from "./e2e/helper-env";
+import { E2E_SHIPPO_TOKEN, MOCK_SHIPPO_ORIGIN, MOCK_SHIPPO_PORT } from "./e2e/shippo-env";
 
 /**
  * Mobile-first end-to-end tests. Every project is Chromium with a phone viewport, touch and a phone
@@ -29,13 +30,22 @@ export default defineConfig({
   webServer: process.env.E2E_BASE_URL
     ? undefined
     : [
+        // A fake Shippo (e2e/mock-shippo.mjs), so mail-in labels and USPS tracking are tested for real
+        // without ever reaching Shippo or USPS.
+        {
+          command: `node e2e/mock-shippo.mjs ${MOCK_SHIPPO_PORT}`,
+          url: `${MOCK_SHIPPO_ORIGIN}/health`,
+          reuseExistingServer: !process.env.CI,
+          timeout: 30_000,
+        },
         {
           command: "npm run start",
           url: "http://localhost:3000/api/health",
           reuseExistingServer: !process.env.CI,
           timeout: 120_000,
           // Helper keys on, with a test-only secret (e2e/helper.spec.ts mints keys with the same one).
-          env: { HELPER_KEY_SECRET: E2E_HELPER_SECRET },
+          // Shipping on, pointed at the fake Shippo (e2e/shipping.spec.ts).
+          env: { HELPER_KEY_SECRET: E2E_HELPER_SECRET, SHIPPO_API_TOKEN: E2E_SHIPPO_TOKEN, SHIPPO_API_BASE: MOCK_SHIPPO_ORIGIN },
         },
         // A second copy started the way the Lightsail service starts it (bound to 127.0.0.1), with the
         // hidden store switched on. e2e/store.spec.ts talks to this one.
