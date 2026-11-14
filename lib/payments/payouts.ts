@@ -114,7 +114,13 @@ export async function checkPayout(txnRef: string): Promise<string> {
     : r === "UPDATED" ? "Updated from PayPal. Still waiting for it to complete." : "No change at PayPal yet.";
 }
 
-/** Cash at a drop-off, Zelle from your bank, …: you are the confirmation. */
+/** Cash at a drop-off, Zelle from your bank, Venmo from your own Venmo app, …: you are the confirmation. */
+const MANUAL_HOW: Record<string, { customer: string; admin: string }> = {
+  CASH: { customer: "in cash", admin: "in cash" },
+  ZELLE: { customer: "by Zelle", admin: "by Zelle" },
+  VENMO: { customer: "went to your Venmo", admin: "by Venmo (from your Venmo app)" },
+  OTHER: { customer: "sent", admin: "by hand" },
+};
 export async function recordManualPayout(txnRef: string, how: string, reference: string, actor: string): Promise<string> {
   let r: Applied;
   try {
@@ -124,8 +130,9 @@ export async function recordManualPayout(txnRef: string, how: string, reference:
     if (m) throw new PayoutError(m);
     throw e;
   }
-  emailPaid(r, how === "CASH" ? "in cash" : how === "ZELLE" ? "by Zelle" : "sent");
-  return `Recorded: ${usd(r.amountCents ?? 0)} paid ${how === "CASH" ? "in cash" : how === "ZELLE" ? "by Zelle" : "by hand"}. The order is marked paid.`;
+  const words = MANUAL_HOW[how] ?? MANUAL_HOW.OTHER;
+  emailPaid(r, words.customer);
+  return `Recorded: ${usd(r.amountCents ?? 0)} paid ${words.admin}. The order is marked paid.`;
 }
 
 /**
