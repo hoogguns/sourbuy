@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { requireAdminPage } from "@/lib/auth";
@@ -14,9 +15,10 @@ export default async function InventoryItemPage({ params, searchParams }: { para
   const sp = await searchParams;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
   const sql = db();
-  const [i] = await sql<{ id: string; stock_ref: string; model: string; gb: number; color: string | null; condition: string; battery_health: number | null; carrier: string | null; lock_status: string; imei_last4: string | null; status: string; cost_cents: number | null; repair_cost_cents: number; price_override_cents: number | null; location: string | null; notes: string | null; model_id: string; storage_id: string; created_at: Date; listed_at: Date | null; sold_at: Date | null }[]>`
-    select i.*, m.name model, s.capacity_gb gb, c.name color from app.inventory_items i
+  const [i] = await sql<{ id: string; stock_ref: string; model: string; gb: number; color: string | null; condition: string; battery_health: number | null; carrier: string | null; lock_status: string; imei_last4: string | null; status: string; cost_cents: number | null; repair_cost_cents: number; price_override_cents: number | null; location: string | null; notes: string | null; model_id: string; storage_id: string; created_at: Date; listed_at: Date | null; sold_at: Date | null; txn_ref: string | null; txn_status: string | null }[]>`
+    select i.*, m.name model, s.capacity_gb gb, c.name color, t.txn_ref, t.status txn_status from app.inventory_items i
     join app.device_models m on m.id = i.model_id join app.model_storage s on s.id = i.storage_id left join app.model_colors c on c.id = i.color_id
+    left join app.transactions t on t.id = i.source_transaction_id
     where i.id = ${id}`;
   if (!i) notFound();
   const prices = await sql<{ condition: RetailCondition | null; priceCents: number }[]>`select condition, price_cents "priceCents" from app.retail_prices where model_id = ${i.model_id} and storage_id = ${i.storage_id}`;
@@ -26,6 +28,11 @@ export default async function InventoryItemPage({ params, searchParams }: { para
     select old_cents, new_cents, source, changed_at from app.retail_price_history where inventory_item_id = ${id} order by changed_at desc limit 20`;
   const orders = await sql<{ order_ref: string; status: string; price_cents: number; live: boolean }[]>`
     select o.order_ref, o.status, oi.price_cents, oi.live from app.retail_order_items oi join app.retail_orders o on o.id = oi.order_id where oi.inventory_item_id = ${id} order by o.created_at desc`;
+  const next =
+    i.status === "INTAKE" ? "Just arrived. It lists itself once the buyback is marked “Inspection completed” (or you can set the status yourself)."
+    : i.status === "REFURBISHING" ? `The quote expected ${usd(i.repair_cost_cents)} of repairs. Fixed it? Set the status to “listed” and it goes in the store.`
+    : i.status === "LISTED" && storePrice === null ? "Listed, but there's no price for this model yet, so it's hidden. Add an override below or a list price on Retail prices."
+    : null;
 
   return (
     <div className="max-w-3xl space-y-6">
@@ -33,12 +40,19 @@ export default async function InventoryItemPage({ params, searchParams }: { para
         {i.stock_ref} <Pill s={i.status} />
       </PageTitle>
       <Flash ok={sp.ok} err={sp.err} />
+      {next && <p className="rounded-xl bg-lemon p-3 text-sm font-semibold">{next}</p>}
       <Card>
         <p>
           Store price: <strong>{storePrice === null ? "none — hidden" : usd(storePrice)}</strong>
           {" "}· list price {usd(listPrice)}
           {i.cost_cents !== null && storePrice !== null && <> · margin <strong>{usd(storePrice - i.cost_cents - i.repair_cost_cents)}</strong></>}
         </p>
+        {i.txn_ref && (
+          <p className="mt-2 text-sm text-stone">
+            Bought through <Link className="font-bold text-forest underline" href={`/admin/orders/buyback/${encodeURIComponent(i.txn_ref)}`}>{i.txn_ref}</Link>
+            {i.txn_status && <> (buyback: {i.txn_status.toLowerCase().replace(/_/g, " ")})</>} and stocked automatically.
+          </p>
+        )}
       </Card>
       <form action={updateInventory}>
         <Card title="Edit">
