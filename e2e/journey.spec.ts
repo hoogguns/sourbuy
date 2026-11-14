@@ -25,6 +25,12 @@ test("quote → accept → tracking, start to finish", async ({ page }) => {
   await page.locator('input[name="imei"]').fill(randomImei());
   await page.getByRole("button", { name: "Venmo", exact: true }).click();
   await page.locator('input[name="payoutHandle"]').fill("@sourbuy-e2e");
+  // Mail-in (the default) asks where it's mailed from: that goes on the prepaid USPS label.
+  await expect(page.getByRole("group", { name: "Where are you mailing it from?" })).toBeVisible();
+  await page.locator('input[name="street1"]').fill("742 Evergreen Ter");
+  await page.locator('input[name="city"]').fill("Ogden");
+  await page.locator('select[name="state"]').selectOption("UT");
+  await page.locator('input[name="zip"]').fill("84401");
 
   // Submitting with boxes unticked is refused, in plain English.
   await page.getByRole("button", { name: /^Accept \$/ }).click();
