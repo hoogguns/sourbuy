@@ -30,7 +30,7 @@ interface Payout {
 
 const PAYABLE = ["INSPECTION_COMPLETED", "PAYOUT_APPROVED", "PAYOUT_PROCESSING", "ACTION_REQUIRED"];
 const WALLET_NAME: Record<string, string> = { PAYPAL: "PayPal", VENMO: "Venmo" };
-const HOW_NAME: Record<string, string> = { CASH: "in cash", ZELLE: "by Zelle", OTHER: "by hand" };
+const HOW_NAME: Record<string, string> = { CASH: "in cash", ZELLE: "by Zelle", VENMO: "by Venmo (your app)", OTHER: "by hand" };
 
 interface Stock {
   id: string; stock_ref: string; status: string; condition: RetailCondition; price_override_cents: number | null;
@@ -172,7 +172,7 @@ export default async function BuybackOrderPage({ params, searchParams }: { param
             {!payable ? (
               <p className="text-stone">{t.status === "CANCELLED" ? "Cancelled — nothing to pay." : "Pay once inspection is done: set the status to “Inspection completed” (with the final price if it changed)."}</p>
             ) : !ppMode ? (
-              <p className="text-sm text-stone">PayPal isn&rsquo;t connected yet, so payouts can&rsquo;t be sent from here — see <Link className="underline" href="/admin/payouts">Admin → Payouts</Link>. You can still record a cash or Zelle payment below.</p>
+              <p className="text-sm text-stone">PayPal isn&rsquo;t connected yet, so payouts can&rsquo;t be sent from here — see <Link className="underline" href="/admin/payouts">Admin → Payouts</Link>. You can still pay from your Venmo app, cash or Zelle and record it below.</p>
             ) : !recipient ? (
               <p className="text-sm text-stone">
                 {t.payout_preference?.method === "ZELLE" ? "They asked for Zelle, which PayPal can't send. Pay from your bank, then record it below." : "We can't pay that account automatically. Ask the customer for their PayPal email, or Venmo phone / @username."}
@@ -199,16 +199,16 @@ export default async function BuybackOrderPage({ params, searchParams }: { param
             )}
             {payable && !inFlight && (
               <details className="rounded-xl border border-mist p-3">
-                <summary className="cursor-pointer text-sm font-bold">Paid another way (cash at drop-off, Zelle)?</summary>
+                <summary className="cursor-pointer text-sm font-bold">Paid another way (Venmo from your app, cash at drop-off, Zelle)?</summary>
                 <form action={recordManualPayoutAction} className="mt-3 space-y-3">
                   <input type="hidden" name="ref" value={t.txn_ref} />
                   <div className="grid gap-3 sm:grid-cols-2">
                     <Field label="How">
-                      <select name="how" className={inputCls} defaultValue={t.method === "MAIL_IN" ? "ZELLE" : "CASH"}>
-                        <option value="CASH">Cash</option><option value="ZELLE">Zelle</option><option value="OTHER">Other</option>
+                      <select name="how" className={inputCls} defaultValue={t.payout_preference?.method === "VENMO" ? "VENMO" : t.method === "MAIL_IN" ? "ZELLE" : "CASH"}>
+                        <option value="VENMO">Venmo (sent from my Venmo app)</option><option value="CASH">Cash</option><option value="ZELLE">Zelle</option><option value="OTHER">Other</option>
                       </select>
                     </Field>
-                    <Field label="Reference" hint="Zelle confirmation number, “cash at Ogden drop-off”…"><input name="reference" required minLength={2} maxLength={200} className={inputCls} /></Field>
+                    <Field label="Reference" hint="Venmo transaction ID, Zelle confirmation number, “cash at Ogden drop-off”…"><input name="reference" required minLength={2} maxLength={200} className={inputCls} /></Field>
                   </div>
                   <label className="flex items-start gap-2 text-sm">
                     <input type="checkbox" name="confirm" required className="mt-0.5 h-5 w-5 shrink-0" />
