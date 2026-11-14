@@ -4,7 +4,8 @@ import { db } from "@/lib/db";
 import { requireAdminPage } from "@/lib/auth";
 import { usd } from "@/lib/paths";
 import { BUYBACK_STATUSES, buybackLabel } from "@/lib/admin/statuses";
-import { Card, Field, Flash, PageTitle, SubmitButton, Table, Td, inputCls } from "@/components/admin/ui";
+import { resolveItemPrice, type RetailCondition } from "@/lib/retail/pricing";
+import { Card, Field, Flash, PageTitle, Pill, SubmitButton, Table, Td, inputCls } from "@/components/admin/ui";
 import { CopyText } from "@/components/admin/CopyText";
 import { updateBuyback } from "../../../_actions/ops";
 
@@ -13,6 +14,11 @@ interface Txn {
   quote_id: string; quote_number: string; model: string | null; name: string | null; email: string | null; phone: string | null;
   created_at: Date; payout_status: string | null; imei_last4: string | null; same_day_requested: boolean;
   payout_preference: { method?: string; handle?: string } | null; attestations: Record<string, unknown>; photos: number;
+}
+
+interface Stock {
+  id: string; stock_ref: string; status: string; condition: RetailCondition; price_override_cents: number | null;
+  cost_cents: number | null; repair_cost_cents: number; prices: { condition: RetailCondition | null; priceCents: number }[];
 }
 
 export default async function BuybackOrderPage({ params, searchParams }: { params: Promise<{ ref: string }>; searchParams: Promise<{ ok?: string; err?: string; link?: string }> }) {
@@ -30,6 +36,13 @@ export default async function BuybackOrderPage({ params, searchParams }: { param
   if (!t) notFound();
   const events = await db()<{ status: string; note: string | null; actor: string; created_at: Date }[]>`
     select status, note, actor, created_at from app.transaction_events where transaction_id = ${t.id} order by created_at desc`;
+  // The phone this buyback stocked (migration 0008 does it when the device is received).
+  const [stock] = await db()<Stock[]>`
+    select i.id, i.stock_ref, i.status, i.condition, i.price_override_cents, i.cost_cents, i.repair_cost_cents,
+      coalesce((select json_agg(json_build_object('condition', rp.condition, 'priceCents', rp.price_cents)) from app.retail_prices rp
+        where rp.model_id = i.model_id and rp.storage_id = i.storage_id), '[]') prices
+    from app.inventory_items i where i.source_transaction_id = ${t.id}`;
+  const stockPrice = stock ? resolveItemPrice({ priceOverrideCents: stock.price_override_cents, condition: stock.condition }, stock.prices) : null;
   const link = sp.link?.startsWith("/track/") ? sp.link : null;
   const attestedAt = typeof t.attestations?.at === "string" ? new Date(t.attestations.at) : null;
 
@@ -62,6 +75,19 @@ export default async function BuybackOrderPage({ params, searchParams }: { param
           <Link className="mt-2 inline-block text-sm font-bold underline" href={`/admin/quotes/${t.quote_id}`}>See the quote and photos</Link>
         </Card>
       </div>
+      <Card title="In the store">
+        {stock ? (
+          <p>
+            <Link className="font-bold text-forest underline" href={`/admin/inventory/${stock.id}`}>{stock.stock_ref}</Link> <Pill s={stock.status} />
+            {" "}· store price <strong>{stockPrice === null ? "none — hidden" : usd(stockPrice)}</strong>
+            {stockPrice !== null && stock.cost_cents !== null && <> · margin <strong>{usd(stockPrice - stock.cost_cents - stock.repair_cost_cents)}</strong></>}
+          </p>
+        ) : t.status === "CANCELLED" ? (
+          <p className="text-stone">Cancelled — the phone went back to its owner, so it isn&rsquo;t in stock.</p>
+        ) : (
+          <p className="text-stone">The phone is added to inventory automatically when you mark it &ldquo;Device received&rdquo;, and listed once inspection is completed (or sent to refurbishing first if the quote expected repairs).</p>
+        )}
+      </Card>
       <form action={updateBuyback}>
         <Card title={`Status: ${buybackLabel(t.status)}`}>
           <input type="hidden" name="ref" value={t.txn_ref} />
