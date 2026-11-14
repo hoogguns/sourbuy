@@ -104,5 +104,7 @@ export const config = {
   // api/photos is skipped on purpose: passing a multipart upload through Node middleware leaves its body
   // "disturbed", and the route then can't read it. Uploads need neither the store tag nor the
   // auth-cookie refresh (they're authorised by the secret quote/tracking link).
-  matcher: ["/((?!_next/static|_next/image|api/photos|favicon.ico|icon|apple-touch-icon|og-image|manifest|robots.txt|sitemap.xml|.*\\.(?:png|svg|ico|jpg|webp)$).*)"],
+  // api/hooks is skipped too: those are server-to-server webhooks (Shippo, and later PayPal). They come from
+  // scripts by definition, so the bot guard would refuse them; each one proves who it is with its own token.
+  matcher: ["/((?!_next/static|_next/image|api/photos|api/hooks|favicon.ico|icon|apple-touch-icon|og-image|manifest|robots.txt|sitemap.xml|.*\\.(?:png|svg|ico|jpg|webp)$).*)"],
 };
