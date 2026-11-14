@@ -1,4 +1,4 @@
--- 0010: paying sellers through PayPal Payouts (to their PayPal or Venmo), plus recording cash / Zelle by hand.
+-- 0010: paying sellers through PayPal Payouts (to their PayPal or Venmo), plus recording cash / Zelle / Venmo by hand.
 --
 -- app.payouts already exists (0001): one row per buyback, PENDING → PROCESSING → CONFIRMED / FAILED / CANCELLED,
 -- and CONFIRMED is only allowed with a provider reference and a confirmation time. The money rules live here, in
@@ -14,7 +14,7 @@ alter table app.payouts add column if not exists receiver text;                 
 alter table app.payouts add column if not exists attempt integer not null default 1 check (attempt between 1 and 20);
 alter table app.payouts add column if not exists batch_id text;                 -- PayPal payout_batch_id
 alter table app.payouts add column if not exists old_batch_ids text[] not null default '{}';  -- earlier, failed attempts
-alter table app.payouts add column if not exists provider_status text;          -- PayPal transaction_status as last seen (or CASH / ZELLE / OTHER)
+alter table app.payouts add column if not exists provider_status text;          -- PayPal transaction_status as last seen (or CASH / ZELLE / VENMO / OTHER)
 alter table app.payouts add column if not exists last_error text;
 alter table app.payouts add column if not exists created_by text;
 alter table app.payouts add column if not exists updated_at timestamptz not null default now();
@@ -244,7 +244,7 @@ begin
 end $f$;
 
 /*
- * Paid outside PayPal (cash at a same-day drop-off, Zelle from your bank). You are the confirmation here, so the
+ * Paid outside PayPal (cash at a same-day drop-off, Zelle from your bank, Venmo from your own Venmo app). You are the confirmation here, so the
  * admin page asks you to say how and to give a reference; it's audit-logged like everything else.
  */
 create or replace function app.record_manual_payout(p_txn_ref text, p_how text, p_reference text, p_actor text)
@@ -254,8 +254,8 @@ declare
   p record;
   n integer;
 begin
-  if p_how not in ('CASH', 'ZELLE', 'OTHER') then raise exception 'PAYOUT: Say how you paid.'; end if;
-  if length(coalesce(trim(p_reference), '')) < 2 then raise exception 'PAYOUT: Add a reference (Zelle confirmation, "cash at Ogden drop-off", …).'; end if;
+  if p_how not in ('CASH', 'ZELLE', 'VENMO', 'OTHER') then raise exception 'PAYOUT: Say how you paid.'; end if;
+  if length(coalesce(trim(p_reference), '')) < 2 then raise exception 'PAYOUT: Add a reference (Venmo transaction ID, Zelle confirmation, "cash at Ogden drop-off", …).'; end if;
   select tr.id, tr.txn_ref, tr.status, coalesce(tr.final_offer_cents, tr.agreed_offer_cents) amount, c.email into t
   from app.transactions tr join app.customers c on c.id = tr.customer_id where tr.txn_ref = p_txn_ref for update of tr;
   if t.id is null then raise exception 'PAYOUT: Unknown order.'; end if;
@@ -284,7 +284,7 @@ begin
   update app.transactions set status = 'PAID' where id = t.id;
   insert into app.transaction_events (transaction_id, status, note, actor)
   values (t.id, 'PAID', format('Paid! %s %s.', to_char(t.amount / 100.0, 'FM$999,990.00'),
-    case p_how when 'CASH' then 'in cash' when 'ZELLE' then 'by Zelle' else 'sent' end), p_actor);
+    case p_how when 'CASH' then 'in cash' when 'ZELLE' then 'by Zelle' when 'VENMO' then 'to your Venmo' else 'sent' end), p_actor);
   insert into app.audit_log (actor, action, entity, entity_id, after)
   values (p_actor, 'PAYOUT_MANUAL', 'payouts', p.id::text, jsonb_build_object('txnRef', t.txn_ref, 'how', p_how, 'reference', left(trim(p_reference), 200), 'amountCents', t.amount));
   insert into app.audit_log (actor, action, entity, entity_id, before, after)
