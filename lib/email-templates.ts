@@ -6,12 +6,14 @@ export interface Email { subject: string; text: string; html: string }
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 const usd = (cents: number) => `$${Math.round(cents / 100).toLocaleString("en-US")}`;
 
-/** Turns paragraphs (and one optional button) into a small, inline-styled HTML email. */
-function render(paragraphs: string[], button?: { label: string; url: string }): string {
+type Button = { label: string; url: string };
+
+/** Turns paragraphs (and up to a couple of buttons) into a small, inline-styled HTML email. */
+function render(paragraphs: string[], button?: Button | Button[]): string {
   const ps = paragraphs.map((p) => `<p style="margin:0 0 14px;line-height:1.5">${esc(p).replace(/\n/g, "<br>")}</p>`).join("");
-  const btn = button
-    ? `<p style="margin:20px 0"><a href="${esc(button.url)}" style="background:#173B30;color:#C6F36B;padding:12px 20px;border-radius:999px;font-weight:700;text-decoration:none;display:inline-block">${esc(button.label)}</a></p>`
-    : "";
+  const btn = (Array.isArray(button) ? button : button ? [button] : [])
+    .map((b) => `<p style="margin:20px 0"><a href="${esc(b.url)}" style="background:#173B30;color:#C6F36B;padding:12px 20px;border-radius:999px;font-weight:700;text-decoration:none;display:inline-block">${esc(b.label)}</a></p>`)
+    .join("");
   return `<!doctype html><html><body style="margin:0;background:#FAFAF5;font-family:-apple-system,Segoe UI,Roboto,sans-serif;color:#17211C">
 <div style="max-width:560px;margin:0 auto;padding:24px 20px"><p style="font-weight:800;font-size:20px;color:#173B30;margin:0 0 18px">Sour Buy</p>${ps}${btn}
 <p style="margin:24px 0 0;font-size:12px;color:#6B756F">Your phone might be sour. Our offer shouldn't be.</p></div></body></html>`;
@@ -19,11 +21,17 @@ function render(paragraphs: string[], button?: { label: string; url: string }): 
 
 const METHOD = { MAIL_IN: "mail-in", DROPOFF: "same-day drop-off", COURIER: "same-day courier pickup" } as const;
 
-export function orderAccepted(o: { name: string; txnRef: string; model: string; method: keyof typeof METHOD; amountCents: number; trackUrl: string }): Email {
+export function orderAccepted(o: {
+  name: string; txnRef: string; model: string; method: keyof typeof METHOD; amountCents: number; trackUrl: string;
+  /** Mail-in, when the prepaid USPS label was made straight away. */
+  label?: { url: string; tracking: string } | null;
+}): Email {
   const first = o.name.split(/\s+/)[0] || "there";
   const next =
     o.method === "MAIL_IN"
-      ? "Next, we'll email you a prepaid shipping label. Please don't ship the phone until it arrives."
+      ? o.label
+        ? `Your prepaid USPS label is ready (tracking ${o.label.tracking}). Print it, tape it to a small padded box, and drop it at any post office or hand it to your mail carrier. It's free for you, and the link stays on your tracking page too.`
+        : "Next, we'll email you a prepaid shipping label. Please don't ship the phone until it arrives."
       : "Next, we'll get in touch to confirm a real time and place. Nothing is booked until we both confirm it.";
   const paras = [
     `Hi ${first},`,
@@ -35,8 +43,8 @@ export function orderAccepted(o: { name: string; txnRef: string; model: string; 
   ];
   return {
     subject: `Order ${o.txnRef}: you accepted ${usd(o.amountCents)}`,
-    text: `${paras.join("\n\n")}\n\nTrack your order: ${o.trackUrl}\n`,
-    html: render(paras, { label: "Track my order", url: o.trackUrl }),
+    text: `${paras.join("\n\n")}\n\n${o.label ? `Print your USPS label: ${o.label.url}\n` : ""}Track your order: ${o.trackUrl}\n`,
+    html: render(paras, o.label ? [{ label: "Print my USPS label", url: o.label.url }, { label: "Track my order", url: o.trackUrl }] : { label: "Track my order", url: o.trackUrl }),
   };
 }
 
