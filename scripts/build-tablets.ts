@@ -7,8 +7,9 @@
  * row is matched by slug (safe to run twice), and a unit test fails if the committed SQL drifts from the data.
  */
 import { writeFileSync } from "node:fs";
-import { TABLETS, brandOf, tabletSkus, tabletToken } from "../data/tablets";
+import { TABLETS, tabletSkus } from "../data/tablets";
 import { DEFAULT_FORMULA_SETTINGS } from "../lib/market/settings";
+import type { SourceRef } from "../data/catalog";
 
 /** Starting market-value numbers for tablets ("Own numbers for apple-tablet" … in Admin → Market values). */
 export const TABLET_FORMULAS = {
@@ -16,22 +17,27 @@ export const TABLET_FORMULAS = {
   "samsung-tablet": DEFAULT_FORMULA_SETTINGS.byManufacturer["samsung-tablet"],
 };
 
+/** Verification in the migration's data, one letter each; the SQL turns them back into the full words. */
+const V: Record<string, string> = { VERIFIED_PRIMARY: "P", VERIFIED_SECONDARY: "S", NEEDS_REVIEW: "R", UNKNOWN: "U" };
+
 export function buildTabletsSql(): string {
-  const payload = TABLETS.map((m) => ({
-    slug: m.slug, manufacturer: m.manufacturer, name: m.name, generation: m.generation,
-    releaseDate: m.releaseDate, releaseVerification: m.releaseVerification, discontinued: m.discontinued,
-    display: m.display, biometrics: m.biometrics, storageVerification: m.storageVerification, colorVerification: m.colorVerification,
-    notes: m.notes ?? null, sources: m.sources,
-    refs: { skuBrand: brandOf(m), skuPrefix: tabletToken(m.slug), family: m.family, connectivity: m.connectivity, screenInches: m.screenInches },
-    storage: m.storage.map((s) => {
-      // Credit the source the price actually came from (a secondary source when that's where it was read).
-      const src = Math.max(0, m.sources.findIndex((x) => x.verification === s.msrpVerification));
-      return { gb: s.gb, cents: s.launchMsrpCents, v: s.msrpVerification, src };
-    }),
-    colors: m.colors,
-  }));
-  // One tablet per line, so the migration reads (and diffs) sensibly.
-  const json = `{"models": [\n${payload.map((m) => JSON.stringify(m)).join(",\n")}\n]}`;
+  // Each source is listed once; a tablet points at its sources by position in that list.
+  const sources: SourceRef[] = [];
+  const sourceId = (x: SourceRef) => {
+    const i = sources.findIndex((y) => y.url === x.url && y.name === x.name);
+    return i >= 0 ? i : sources.push(x) - 1;
+  };
+  // One short row per tablet (column order in the SQL comment below). SKU codes and prefixes are built in SQL
+  // from the slug, exactly as tabletSkus() builds them.
+  const rows = TABLETS.map((m) => [
+    m.slug, m.manufacturer, m.name, m.family, m.generation, m.connectivity, m.screenInches, m.display, m.biometrics,
+    m.releaseDate, V[m.releaseVerification], m.discontinued, V[m.storageVerification], V[m.colorVerification],
+    m.sources.map(sourceId),
+    // [gb, launch price in cents, verification, the source the price came from]
+    m.storage.map((s) => [s.gb, s.launchMsrpCents, V[s.msrpVerification], sourceId(m.sources.find((x) => x.verification === s.msrpVerification) ?? m.sources[0])]),
+    m.colors, m.notes ?? null,
+  ]);
+  const json = `{"sources": [\n${sources.map((x) => JSON.stringify(x)).join(",\n")}\n],\n"models": [\n${rows.map((r) => JSON.stringify(r)).join(",\n")}\n]}`;
   if (json.includes("$TB$")) throw new Error("payload contains the dollar-quote tag");
   const formulas = JSON.stringify(TABLET_FORMULAS);
 
@@ -46,16 +52,27 @@ insert into app.manufacturers (slug, name) values ('samsung', 'Samsung') on conf
 insert into app.device_categories (slug, name, auto_quote_enabled) values ('tablet', 'Tablets', true)
   on conflict (slug) do update set auto_quote_enabled = true;
 
-create temp table _tb on commit drop as select $TB$${json}$TB$::jsonb as d;
+-- Each model row: 0 slug, 1 maker, 2 name, 3 family, 4 heading, 5 WIFI/CELLULAR, 6 screen inches, 7 display, 8 biometrics,
+-- 9 release date, 10 date check, 11 discontinued, 12 storage check, 13 colour check, 14 sources (positions in "sources"),
+-- 15 storage [gb, launch cents, check, source], 16 colours, 17 notes. Checks: P primary source, S secondary, R needs review, U unknown.
+create temp table _tb on commit drop as select $TB$${json}$TB$::jsonb as d,
+  '{"P": "VERIFIED_PRIMARY", "S": "VERIFIED_SECONDARY", "R": "NEEDS_REVIEW", "U": "UNKNOWN"}'::jsonb as v;
+
+create temp table _tm on commit drop as
+select r->>0 slug, r->>1 maker, r->>2 name, r->>3 family, r->>4 generation, r->>5 connectivity, (r->>6)::numeric screen,
+  r->>7 display, r->>8 biometrics, (r->>9)::date release_date, v->>(r->>10) release_verification, (r->>11)::boolean discontinued,
+  v->>(r->>12) storage_verification, v->>(r->>13) color_verification,
+  (select jsonb_agg(d->'sources'->(i::int) order by n) from jsonb_array_elements_text(r->14) with ordinality x(i, n)) sources,
+  r->15 storage, r->16 colors, r->>17 notes
+from _tb, jsonb_array_elements(d->'models') r;
 
 insert into app.device_models (manufacturer_id, category_slug, slug, name, generation, release_date, release_verification,
   display_type, biometrics, discontinued, quoting_enabled, storage_verification, color_verification, notes, sources, external_refs)
-select mf.id, 'tablet', m.slug, m.name, m.generation, m."releaseDate"::date, m."releaseVerification",
-  m.display, m.biometrics, m.discontinued, true, m."storageVerification", m."colorVerification", m.notes, m.sources, m.refs
-from _tb, jsonb_to_recordset(d->'models') as m(slug text, manufacturer text, name text, generation text, "releaseDate" text,
-  "releaseVerification" text, discontinued boolean, display text, biometrics text, "storageVerification" text,
-  "colorVerification" text, notes text, sources jsonb, refs jsonb)
-join app.manufacturers mf on mf.slug = m.manufacturer
+select mf.id, 'tablet', m.slug, m.name, m.generation, m.release_date, m.release_verification,
+  m.display, m.biometrics, m.discontinued, true, m.storage_verification, m.color_verification, m.notes, m.sources,
+  jsonb_build_object('skuBrand', case m.maker when 'apple' then 'APL' else 'SAM' end, 'skuPrefix', upper(replace(m.slug, '-', '')),
+    'family', m.family, 'connectivity', m.connectivity, 'screenInches', m.screen)
+from _tm m join app.manufacturers mf on mf.slug = m.maker
 on conflict (slug) do update set name = excluded.name, generation = excluded.generation, release_date = excluded.release_date,
   release_verification = excluded.release_verification, display_type = excluded.display_type, biometrics = excluded.biometrics,
   discontinued = excluded.discontinued, storage_verification = excluded.storage_verification,
@@ -63,37 +80,36 @@ on conflict (slug) do update set name = excluded.name, generation = excluded.gen
   external_refs = app.device_models.external_refs || excluded.external_refs, updated_at = now();
 
 insert into app.model_storage (model_id, capacity_gb)
-select dm.id, (s->>'gb')::int
-from _tb, jsonb_array_elements(d->'models') m, jsonb_array_elements(m->'storage') s, app.device_models dm
-where dm.slug = m->>'slug'
+select dm.id, (s->>0)::int
+from _tm m join app.device_models dm on dm.slug = m.slug cross join lateral jsonb_array_elements(m.storage) s
 on conflict do nothing;
 
 insert into app.model_colors (model_id, name, sort)
 select dm.id, c.value #>> '{}', c.ord - 1
-from _tb, jsonb_array_elements(d->'models') m, jsonb_array_elements(m->'colors') with ordinality c(value, ord), app.device_models dm
-where dm.slug = m->>'slug'
+from _tm m join app.device_models dm on dm.slug = m.slug cross join lateral jsonb_array_elements(m.colors) with ordinality c(value, ord)
 on conflict (model_id, name) do update set sort = excluded.sort;
 
 -- Every storage × colour pair (each tablet came in all its colours at every size). Codes match tabletSkus() in
 -- data/tablets.ts, e.g. APL-IPADAIR11M3WIFI-128-BLUE.
 insert into app.skus (code, model_id, storage_id, color_id)
-select (m->'refs'->>'skuBrand') || '-' || (m->'refs'->>'skuPrefix') || '-' || st.capacity_gb || '-' || upper(regexp_replace(c.name, '[^A-Za-z0-9]', '', 'g')),
+select (dm.external_refs->>'skuBrand') || '-' || (dm.external_refs->>'skuPrefix') || '-' || st.capacity_gb || '-' || upper(regexp_replace(c.name, '[^A-Za-z0-9]', '', 'g')),
   dm.id, st.id, c.id
-from _tb, jsonb_array_elements(d->'models') m
-join app.device_models dm on dm.slug = m->>'slug'
+from _tm m
+join app.device_models dm on dm.slug = m.slug
 join app.model_storage st on st.model_id = dm.id
 join app.model_colors c on c.model_id = dm.id
 on conflict do nothing;
 
 -- US launch prices. Unknown ones are recorded as UNKNOWN, never guessed.
 insert into app.price_observations (model_id, storage_id, price_type, amount_cents, condition, source_name, source_url, observed_at, verification, notes)
-select dm.id, st.id, 'LAUNCH_MSRP', (s->>'cents')::int, 'NEW', m->'sources'->((s->>'src')::int)->>'name', m->'sources'->((s->>'src')::int)->>'url',
-  coalesce((m->>'releaseDate')::timestamptz, now()),
-  case when s->>'cents' is null then 'UNKNOWN' else s->>'v' end, 'US launch price, unlocked / full price'
-from _tb, jsonb_array_elements(d->'models') m, jsonb_array_elements(m->'storage') s, app.device_models dm
-join app.model_storage st on st.model_id = dm.id
-where dm.slug = m->>'slug' and st.capacity_gb = (s->>'gb')::int
-  and not exists (select 1 from app.price_observations o where o.storage_id = st.id and o.price_type = 'LAUNCH_MSRP');
+select dm.id, st.id, 'LAUNCH_MSRP', (s->>1)::int, 'NEW', d->'sources'->((s->>3)::int)->>'name', d->'sources'->((s->>3)::int)->>'url',
+  coalesce(m.release_date::timestamptz, now()),
+  case when s->>1 is null then 'UNKNOWN' else v->>(s->>2) end, 'US launch price, unlocked / full price'
+from _tb cross join _tm m
+join app.device_models dm on dm.slug = m.slug
+cross join lateral jsonb_array_elements(m.storage) s
+join app.model_storage st on st.model_id = dm.id and st.capacity_gb = (s->>0)::int
+where not exists (select 1 from app.price_observations o where o.storage_id = st.id and o.price_type = 'LAUNCH_MSRP');
 
 -- Starting numbers for the tablet estimates, unless they've already been set in admin.
 insert into app.settings (key, value) values ('market_formula', '{"enabled": true, "byManufacturer": {}}'::jsonb) on conflict (key) do nothing;
