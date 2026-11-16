@@ -1,12 +1,18 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { pageBySlug, type ContentPageDef } from "@/content/pages";
 import { SITE_URL } from "@/app/seo";
+import { GuideCredits } from "./GuideCredits";
+
+/** Pages long enough for the Guides roll (in the margin on wide screens, a dark break partway down on phones). */
+const QUIET_PAGES = new Set(["challenge", "privacy", "terms", "accessibility"]);
 
 export function ContentPage({ page, children }: { page: ContentPageDef; children?: React.ReactNode }) {
   const url = `${SITE_URL}/${page.slug}`;
   const faqs: [string, string][] =
     page.faq ?? (page.slug === "faq" ? page.sections.filter((s) => s.h).map((s) => [s.h!, s.p.join(" ")] as [string, string]) : []);
   const related = (page.related ?? []).map(pageBySlug).filter((p): p is ContentPageDef => !!p);
+  const rolls = page.sections.length >= 4 && !QUIET_PAGES.has(page.slug);
 
   // Structured data describes only what's on the page: no ratings, reviews or invented addresses.
   const ld: object[] = [
@@ -39,15 +45,18 @@ export function ContentPage({ page, children }: { page: ContentPageDef; children
       {page.draftNotice && <p className="mt-4 rounded-xl border-2 border-dashed border-sour/40 p-3 text-sm font-semibold text-sour">{page.draftNotice}</p>}
       <div className="mt-6 space-y-8">
         {page.sections.map((s, i) => (
-          <section key={i}>
-            {s.h && <h2 className="text-2xl font-bold text-forest">{s.h}</h2>}
-            {s.p.map((t, j) => <p key={j} className="mt-3 text-lg leading-relaxed text-ink/85">{t}</p>)}
-            {s.list && (
-              <ul className="mt-3 space-y-2">
-                {s.list.map((t) => <li key={t} className="flex gap-3 text-lg text-ink/85"><span aria-hidden className="mt-2.5 h-2.5 w-2.5 shrink-0 rounded-full bg-lime-deep" />{t}</li>)}
-              </ul>
-            )}
-          </section>
+          <Fragment key={i}>
+            {rolls && i === 2 && <GuideCredits variant="break" place={page.slug} />}
+            <section>
+              {s.h && <h2 className="text-2xl font-bold text-forest">{s.h}</h2>}
+              {s.p.map((t, j) => <p key={j} className="mt-3 text-lg leading-relaxed text-ink/85">{t}</p>)}
+              {s.list && (
+                <ul className="mt-3 space-y-2">
+                  {s.list.map((t) => <li key={t} className="flex gap-3 text-lg text-ink/85"><span aria-hidden className="mt-2.5 h-2.5 w-2.5 shrink-0 rounded-full bg-lime-deep" />{t}</li>)}
+                </ul>
+              )}
+            </section>
+          </Fragment>
         ))}
         {page.faq && page.faq.length > 0 && (
           <section aria-labelledby="faq-h">
@@ -79,6 +88,7 @@ export function ContentPage({ page, children }: { page: ContentPageDef; children
           </ul>
         </nav>
       )}
+      {rolls && <GuideCredits variant="gutter" place={page.slug} />}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
     </article>
   );

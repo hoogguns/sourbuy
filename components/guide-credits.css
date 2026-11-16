@@ -1,0 +1,117 @@
+/* The "credits" roll of recent Selling Tech Guides (components/GuideCredits.tsx): cardstock prints drifting up a
+   small dark well, small enough that people lean in. Plus the star that carries you to the guide you picked.
+   The star's second half (shrinking away on the guide page) lives in the Sour Buy Guides WordPress theme. */
+.sbc { --w: 188px; --h: 300px; --ink: #1b1d1a; position: relative; width: var(--w); flex: none; color: #fafaf5; isolation: isolate;
+  border-radius: 22px; padding: 10px 10px 6px; overflow: hidden;
+  background:
+    radial-gradient(90% 38% at 50% -6%, rgba(198,243,107,.16), transparent 70%),      /* projector light */
+    radial-gradient(140% 90% at 50% 120%, rgba(0,0,0,.45), transparent 60%),          /* vignette */
+    #0c1f19;
+  box-shadow: inset 0 1px 0 rgba(250,250,245,.07), inset 0 0 0 1px rgba(198,243,107,.07), 0 28px 50px -28px rgba(0,0,0,.65); }
+.sbc::after { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .5; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .22 0'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23g)'/%3E%3C/svg%3E"); }
+.sbc-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 0 0 6px; height: 28px; }
+.sbc-label { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 8.5px; line-height: 1; font-weight: 800; text-transform: uppercase;
+  letter-spacing: clamp(.1em, calc((var(--w) - 140px) * .004), .22em); color: rgba(198,243,107,.82); }
+.sbc-label::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: #c6f36b; box-shadow: 0 0 8px 1px rgba(198,243,107,.7); animation: sbc-blink 2.4s ease-in-out infinite; }
+@keyframes sbc-blink { 50% { opacity: .35; } }
+.sbc-pause { position: relative; width: 28px; height: 28px; border: 0; border-radius: 999px; background: transparent; color: rgba(250,250,245,.5); cursor: pointer; display: grid; place-items: center; }
+.sbc-pause::before { content: ""; position: absolute; inset: -8px; } /* 44px tap area */
+.sbc-pause:hover, .sbc-pause:focus-visible { color: #c6f36b; background: rgba(250,250,245,.07); outline: none; }
+.sbc-pause svg { width: 10px; height: 10px; }
+.sbc-window { height: var(--h); overflow: hidden; margin: 0 -10px; padding: 0 17px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 20%, #000 78%, transparent 100%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 20%, #000 78%, transparent 100%); }
+.sbc-track { list-style: none; margin: 0; padding: 0; animation: sbc-roll var(--dur, 66s) linear infinite; animation-delay: var(--start, 0s); will-change: transform; }
+@keyframes sbc-roll { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+.sbc:hover .sbc-track, .sbc:focus-within .sbc-track, .sbc[data-paused="true"] .sbc-track { animation-play-state: paused; }
+
+.sbc-card { padding: 16px 0 14px; }
+.sbc-card a { display: block; position: relative; isolation: isolate; text-decoration: none; color: var(--ink); -webkit-tap-highlight-color: transparent;
+  transform: rotate(var(--tilt, -1.5deg)); transition: transform .5s cubic-bezier(.2,.9,.2,1); outline: none; }
+/* two prints underneath, like a little stack on a desk */
+.sbc-card a::before, .sbc-card a::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: 3px; border: 1.5px solid var(--ink);
+  transition: transform .5s cubic-bezier(.2,.9,.2,1); box-shadow: 0 6px 12px -8px rgba(0,0,0,.7); }
+.sbc-card a::before { background: #e4dfcf; transform: rotate(var(--under, 4deg)) translate(3px, 3px); }
+.sbc-card a::after { z-index: -2; background: #d9d3c0; transform: rotate(calc(var(--under, 4deg) * -.7)) translate(-2px, 5px); }
+.sbc-paper { position: relative; display: block; border-radius: 3px; border: 1.5px solid var(--ink); padding: 6px 6px 0; overflow: hidden;
+  background-color: #f3efe2;
+  background-image:
+    linear-gradient(155deg, rgba(255,255,255,.55) 0%, transparent 38%, transparent 70%, rgba(120,100,60,.10) 100%),   /* light falling across the card */
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .3 0 0 0 0 .2 0 0 0 .13 0'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
+  box-shadow: 0 10px 18px -10px rgba(0,0,0,.75); }
+.sbc-frame { display: block; border: 1.25px solid var(--ink); background: rgba(252,251,245,.72); padding: 6px 7px 7px; box-shadow: inset 0 0 0 2px rgba(252,251,245,.72), inset 0 0 0 2.6px rgba(27,29,26,.35); }
+.sbc-date { display: block; font-size: 7.5px; font-weight: 600; color: #6b726c; font-variant-numeric: tabular-nums; }
+.sbc-title { display: block; margin: 2px 0 4px; font-size: 10.8px; line-height: 1.15; font-weight: 800; letter-spacing: -.012em; text-wrap: balance; }
+.sbc-ex { display: block; font-size: 8px; line-height: 1.55; color: #2c312d; }
+.sbc-ex mark { color: inherit; padding: .05em .15em; margin: 0 -.05em; border-radius: .25em .6em .35em .7em / .5em .3em .6em .4em;
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+  background:
+    linear-gradient(96deg, rgba(246,238,86,.0) 0%, rgba(246,238,86,.88) 3%, rgba(240,232,70,.95) 50%, rgba(246,238,86,.82) 96%, rgba(246,238,86,0) 100%); }
+.sbc-cap { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: center; padding: 5px 2px 6px; font-size: 7px; font-weight: 800; letter-spacing: clamp(.12em, calc((var(--w) - 140px) * .005), .26em); text-transform: uppercase; }
+.sbc-card a:hover, .sbc-card a:focus-visible { transform: rotate(0deg) scale(1.08) translateY(-2px); z-index: 2; }
+.sbc-card a:hover::before, .sbc-card a:focus-visible::before { transform: rotate(calc(var(--under, 4deg) * 1.7)) translate(6px, 5px); }
+.sbc-card a:hover::after, .sbc-card a:focus-visible::after { transform: rotate(calc(var(--under, 4deg) * -1.4)) translate(-5px, 7px); }
+.sbc-card a:focus-visible .sbc-paper { box-shadow: 0 0 0 3px #c6f36b; }
+.sbc-card a:hover .sbc-paper { box-shadow: 0 18px 28px -12px rgba(0,0,0,.85); }
+
+@media (prefers-reduced-motion: reduce) {
+  .sbc-track { animation: none; }
+  .sbc-label::before { animation: none; }
+  .sbc-window { overflow-y: auto; -webkit-mask-image: none; mask-image: none; }
+  .sbc-track [aria-hidden="true"] { display: none; }
+  .sbc-pause { display: none; }
+}
+
+/* ---- Where it sits ---- */
+/* Footer: beside the logo, on every page except the ones where people are busy (home, quote, tracking, admin). */
+.sbc-foot { --w: 150px; --h: 228px; }
+@media (min-width: 768px) { .sbc-foot { --w: 188px; --h: 268px; } }
+/* Long pages, wide screens: in the empty margin beside the article. Side and height vary by page. */
+.sbc-gutter { position: fixed; z-index: 30; bottom: 10vh; left: max(16px, calc((100vw - 48rem) / 2 - 236px)); transition: opacity .45s ease, transform .45s ease; }
+.sbc-gutter[data-side="right"] { left: auto; right: max(16px, calc((100vw - 48rem) / 2 - 236px)); }
+.sbc-gutter[data-spot="high"] { bottom: auto; top: calc(var(--header-h, 65px) + 12vh); }
+.sbc-gutter[data-away="true"] { opacity: 0; transform: translateY(12px); pointer-events: none; }
+@media (max-width: 1239px) { .sbc-gutter { display: none; } }
+
+/* ---- "Go on, squint." A dark break in the middle of long pages, for screens without side room ---- */
+@media (min-width: 1240px) { .sbc-break { display: none !important; } }
+.sbc-break { display: flex; align-items: center; gap: 18px; margin: 34px 0; padding: 14px; border-radius: 28px; color: #fafaf5;
+  background: radial-gradient(120% 120% at 0% 0%, #1d4a3c 0%, #173b30 45%, #10291f 100%); }
+.sbc-break[data-side="right"] { flex-direction: row-reverse; }
+.sbc-break .sbc { --w: 150px; --h: 228px; }
+.sbc-break-copy { min-width: 0; padding: 4px 4px 4px 0; }
+.sbc-break[data-side="right"] .sbc-break-copy { padding: 4px 0 4px 6px; }
+.sbc-break-kicker { margin: 0; color: #c6f36b; font-size: 11px; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+.sbc-break-title { color: #fafaf5; margin: 6px 0 6px; font-size: 22px; line-height: 1.1; font-weight: 800; letter-spacing: -.01em; }
+.sbc-break-text { color: rgba(250,250,245,.78); margin: 0 0 12px; font-size: 14px; line-height: 1.45; }
+.sbc-break-link { display: inline-flex; align-items: center; min-height: 44px; font-size: 14px; font-weight: 800; color: #c6f36b; text-decoration: underline; text-underline-offset: 3px; }
+
+/* ---- the star: leaving this page ---- */
+.sb-star-ring, .sb-star-veil, .sb-spark { position: fixed; pointer-events: none; z-index: 2147483647; }
+/* The glow only lives while the star is small: a filter on the full-screen star would be far too heavy for phones. */
+.sb-flare { position: fixed; pointer-events: none; z-index: 2147483647; left: var(--x); top: var(--y); width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(255,251,224,.95) 0%, rgba(198,243,107,.55) 30%, rgba(198,243,107,0) 68%); opacity: 0; animation: sb-flare .5s ease-out forwards; }
+@keyframes sb-flare { 0% { opacity: 0; transform: scale(.2); } 25% { opacity: 1; transform: scale(1.1); } 100% { opacity: 0; transform: scale(1.6); } }
+.sb-star { position: fixed; pointer-events: none; z-index: 2147483647; left: var(--x); top: var(--y); margin: -50px 0 0 -50px; width: 100px; height: 100px;
+  clip-path: path("M50 0C53.5 35 65 46.5 100 50C65 53.5 53.5 65 50 100C46.5 65 35 53.5 0 50C35 46.5 46.5 35 50 0Z");
+  background: #fffbe0; animation: sb-star-in .86s cubic-bezier(.65,0,.35,1) forwards; will-change: transform; }
+@keyframes sb-star-in {
+  0%   { transform: scale(.02) rotate(-140deg); background: #ffffff; }
+  18%  { transform: scale(.78) rotate(0deg);    background: #fffbe0; }
+  30%  { transform: scale(.52) rotate(14deg);   background: #c6f36b; }
+  100% { transform: scale(120) rotate(70deg);   background: #0c1f19; } }
+.sb-star-ring { left: var(--x); top: var(--y); width: 80px; height: 80px; margin: -40px 0 0 -40px; border-radius: 50%;
+  border: 1.5px solid rgba(255,251,224,.95); box-shadow: 0 0 18px rgba(198,243,107,.6); opacity: 0; animation: sb-ring .55s .1s ease-out forwards; }
+@keyframes sb-ring { 0% { opacity: .95; transform: scale(.25); } 100% { opacity: 0; transform: scale(2.8); } }
+.sb-spark { left: var(--x); top: var(--y); width: 12px; height: 12px; margin: -6px 0 0 -6px; background: #fffbe0; opacity: 0;
+  clip-path: path("M6 0C6.4 4.2 7.8 5.6 12 6C7.8 6.4 6.4 7.8 6 12C5.6 7.8 4.2 6.4 0 6C4.2 5.6 5.6 4.2 6 0Z");
+  animation: sb-spark .6s .1s cubic-bezier(.2,.8,.3,1) forwards; }
+@keyframes sb-spark { 0% { opacity: 1; transform: translate(0,0) scale(.4); } 100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1.1) rotate(90deg); } }
+.sb-star-veil { inset: 0; background: #0c1f19; opacity: 0; animation: sb-veil .86s ease-in forwards; }
+@keyframes sb-veil { 0%, 64% { opacity: 0; } 100% { opacity: 1; } }
+
+/* While the guides load: blank prints, so nothing jumps when the real ones arrive. */
+.sbc-blank { display: grid; gap: 22px; padding-top: 30px; }
+.sbc-blank span { display: block; height: 118px; border-radius: 3px; border: 1.5px solid rgba(243,239,226,.25); background: rgba(243,239,226,.08); transform: rotate(-1.5deg); }
+.sbc-blank span:nth-child(2) { transform: rotate(1.2deg); }
