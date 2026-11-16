@@ -21,6 +21,7 @@ export interface StorageRow {
   model_id: string;
   model: string;
   slug: string;
+  /** the formula key: the manufacturer slug for phones, "<slug>-tablet" for tablets */
   manufacturer: string;
   release_date: Date | null;
   storage_id: string;
@@ -31,7 +32,9 @@ export interface StorageRow {
 export async function loadMarketCatalog(): Promise<StorageRow[]> {
   return [
     ...(await db()<StorageRow[]>`
-    select m.id model_id, m.name model, m.slug, mf.slug manufacturer, m.release_date, s.id storage_id, s.capacity_gb gb,
+    select m.id model_id, m.name model, m.slug, m.release_date, s.id storage_id, s.capacity_gb gb,
+      -- The formula's numbers are kept per manufacturer, and per kind of device: "apple" is iPhones, "apple-tablet" iPads.
+      case when m.category_slug = 'phone' then mf.slug else mf.slug || '-' || m.category_slug end manufacturer,
       (select o.amount_cents from app.price_observations o
         where o.storage_id = s.id and o.price_type = 'LAUNCH_MSRP' and o.amount_cents is not null
         order by o.observed_at desc limit 1) msrp

@@ -13,6 +13,12 @@ export interface CatalogModel {
   quotingEnabled: boolean;
   storage: number[];
   colors: string[];
+  /** "phone" or "tablet" (optional for the same reason as manufacturer; missing means phone) */
+  category?: string;
+  /** tablets only: what the customer picks first; the Wi-Fi and cellular versions of a tablet share it */
+  family?: string;
+  /** tablets only: a Wi-Fi model skips the carrier questions */
+  connectivity?: "WIFI" | "CELLULAR";
 }
 
 /**
@@ -42,8 +48,10 @@ async function loadCatalogFresh(): Promise<CatalogModel[]> {
   const sql = db();
   const requireApproved = await getSetting<boolean>("require_approved_resale_basis", true);
   const statuses = requireApproved ? ["APPROVED"] : ["APPROVED", "PENDING_REVIEW"];
-  const rows = await sql<{ slug: string; manufacturer: string; name: string; generation: string; quoting_enabled: boolean; storage: number[] | null; colors: string[] | null }[]>`
-    select m.slug, mf.slug manufacturer, m.name, m.generation, m.quoting_enabled,
+  const rows = await sql<{ slug: string; manufacturer: string; name: string; generation: string; quoting_enabled: boolean; storage: number[] | null; colors: string[] | null;
+    category: string; family: string | null; connectivity: string | null }[]>`
+    select m.slug, mf.slug manufacturer, m.name, m.generation, m.quoting_enabled, m.category_slug category,
+      m.external_refs->>'family' family, m.external_refs->>'connectivity' connectivity,
       (select array_agg(s.capacity_gb order by s.capacity_gb) from app.model_storage s
         where s.model_id = m.id and exists (
           select 1 from app.resale_basis b where b.model_id = m.id and (b.storage_id = s.id or b.storage_id is null)
@@ -62,6 +70,10 @@ async function loadCatalogFresh(): Promise<CatalogModel[]> {
       quotingEnabled: r.quoting_enabled,
       storage: r.storage ?? [],
       colors: r.colors ?? [],
+      category: r.category,
+      ...(r.category === "tablet"
+        ? { family: r.family ?? r.name, connectivity: r.connectivity === "CELLULAR" ? ("CELLULAR" as const) : ("WIFI" as const) }
+        : {}),
     }))
     .filter((m) => m.storage.length > 0 && m.colors.length > 0);
 }
@@ -118,7 +130,10 @@ export async function loadPricingContext(
   const repair = await sql<{ id: string; defect_code: string; model_id: string | null; adjustment_type: "FIXED" | "PERCENT"; amount: string; min_cents: number | null; max_cents: number | null; validated: boolean }[]>`
     select id, defect_code, model_id, adjustment_type, amount, min_cents, max_cents, validated
     from app.repair_cost_rules
-    where rule_set_id = ${rs.id} and (model_id is null or model_id = ${modelId})
+    where rule_set_id = ${rs.id}
+      -- The all-model repair costs were worked out for phones. Anything else gets only repair costs set for that
+      -- exact model, so a damaged tablet goes to a person until its repairs are priced.
+      and (model_id = ${modelId} or (model_id is null and (select category_slug from app.device_models where id = ${modelId}) = 'phone'))
       and effective_from <= now() and (effective_to is null or effective_to > now())`;
 
   const storages = await sql<{ gb: number; msrp: number | null }[]>`
