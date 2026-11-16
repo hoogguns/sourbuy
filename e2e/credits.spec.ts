@@ -54,17 +54,24 @@ test("long page, phone: a dark break partway down, and a tap sends the star to t
   await expect(brk.locator(".sbc-card").first()).toBeVisible({ timeout: 10_000 });
   await expect(page.locator(".sbc-gutter")).toBeHidden();
   await expectNoHorizontalScroll(page);
-  // Tap whichever card is passing through the middle of the window right now.
-  const spot = await brk.evaluate((el) => {
+  // Pause the roll (also proves the pause button works), then tap whichever card shows the most inside the window.
+  // The roll holds the list twice so it loops without a seam; either copy takes you to the guide.
+  await brk.getByRole("button", { name: "Pause the guides" }).tap();
+  await expect(brk.getByRole("button", { name: "Play the guides" })).toBeVisible();
+  const { spot, seen } = await brk.evaluate((el) => {
     const win = el.querySelector(".sbc-window")!.getBoundingClientRect();
-    for (const a of el.querySelectorAll<HTMLElement>(".sbc-card:not([aria-hidden]) a")) {
+    const top = win.top + 10, bottom = win.bottom - 10;
+    let best: { x: number; y: number; h: number } | null = null;
+    const seen: string[] = [];
+    for (const a of el.querySelectorAll<HTMLElement>(".sbc-card a")) {
       const r = a.getBoundingClientRect();
-      const y = Math.max(r.top + 12, win.top + win.height * 0.3);
-      if (y < Math.min(r.bottom - 12, win.top + win.height * 0.7)) return { x: r.left + r.width / 2, y };
+      seen.push(`${Math.round(r.top)}-${Math.round(r.bottom)}`);
+      const h = Math.min(r.bottom, bottom) - Math.max(r.top, top);
+      if (h > 24 && (!best || h > best.h)) best = { x: r.left + r.width / 2, y: (Math.max(r.top, top) + Math.min(r.bottom, bottom)) / 2, h };
     }
-    return null;
+    return { spot: best, seen: `window ${Math.round(win.top)}-${Math.round(win.bottom)}; cards ${seen.join(", ")}` };
   });
-  expect(spot, "a card is in view").not.toBeNull();
+  expect(spot, `a card is in view (${seen})`).not.toBeNull();
   await page.touchscreen.tap(spot!.x, spot!.y);
   await expect(page.locator(".sb-star")).toHaveCount(1);
   await page.waitForURL(/\/selling-tech-guides\/guide-\d+\/$/);
