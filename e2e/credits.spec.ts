@@ -15,18 +15,21 @@ async function fakeWordPress(page: Page, origin: string, up = true) {
   })).reverse();
   await page.route((u) => u.pathname === "/selling-tech-guides/" && !!u.searchParams.get("rest_route"), (r) => {
     if (!up) return r.fulfill({ status: 503, body: "{}" });
-    const cats = (r.request().url().includes("categories"));
+    // Tell the two requests apart by rest_route: the posts request also says "categories" (in its _fields).
+    const cats = new URL(r.request().url()).searchParams.get("rest_route") === "/wp/v2/categories";
     return r.fulfill({ json: cats ? [{ id: 6, name: "Cracked &amp; Broken" }] : posts });
   });
   await page.route((u) => /^\/selling-tech-guides\/guide-\d+\/$/.test(u.pathname), (r) =>
     r.fulfill({ contentType: "text/html", body: "<!doctype html><title>guide</title><h1>Guide</h1><script>document.title='star:'+sessionStorage.getItem('sb:star')</script>" }));
 }
 
-test("long page, wide screen: the roll sits in the margin, skips the newest guide, and steps aside at the footer", async ({ page, baseURL }, info) => {
-  test.skip(info.project.name !== "390", "runs once, at its own sizes");
-  await page.setViewportSize({ width: 1440, height: 900 });
+test("long page, wide screen: the roll sits in the margin, skips the newest guide, and steps aside at the footer", async ({ browser, baseURL }, info) => {
+  test.skip(info.project.name !== "390", "runs once");
+  // A desktop browser, not a phone stretched wide: the margin roll is for laptops and monitors.
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctx.newPage();
   await fakeWordPress(page, baseURL!);
-  await page.goto("/how-we-price-damage");
+  await page.goto(`${baseURL}/how-we-price-damage`);
   const gutter = page.locator(".sbc-gutter");
   await expect(gutter).toBeVisible({ timeout: 10_000 });
   await expect(page.locator(".sbc-break")).toBeHidden();
@@ -38,6 +41,7 @@ test("long page, wide screen: the roll sits in the margin, skips the newest guid
   await expect(gutter).toHaveAttribute("data-away", "true");
   await expect(page.locator(".sbc-foot")).toBeVisible();
   await expectNoHorizontalScroll(page);
+  await ctx.close();
 });
 
 test("long page, phone: a dark break partway down, and a tap sends the star to the guide", async ({ page, baseURL }, info) => {
