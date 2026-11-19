@@ -25,3 +25,21 @@ export function resolveItemPrice(
   if (item.priceOverrideCents !== null) return item.priceOverrideCents;
   return list.find((l) => l.condition === item.condition)?.priceCents ?? list.find((l) => l.condition === null)?.priceCents ?? null;
 }
+
+/**
+ * Where a list price came from. SWAPPA_X9 = "Refresh from market"; MARKET_X9 = made automatically when a phone
+ * we bought was stocked and its model had no price yet (migration 0008). Both follow the market, so
+ * "Refresh from market" keeps them up to date; MANUAL and CSV prices are only replaced when asked.
+ */
+export const MARKET_SOURCES = ["SWAPPA_X9", "MARKET_X9"];
+
+export function listSourceLabel(source: string | null): string {
+  if (source === "SWAPPA_X9") return "market ×$X9";
+  if (source === "MARKET_X9") return "market ×$X9 (auto, from a buyback)";
+  if (source === "CSV") return "spreadsheet";
+  if (source === "MANUAL") return "set by hand";
+  return source?.toLowerCase() ?? "";
+}
+
+/** Inventory rows the database stocked from a buyback (actor of the audit rows, and the note's opening words). */
+export const AUTO_STOCK_ACTOR = "system:auto-stock";

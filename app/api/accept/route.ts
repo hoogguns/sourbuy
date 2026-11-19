@@ -5,6 +5,7 @@ import { imeiHash, isValidImei } from "@/lib/imei";
 import { getViewer } from "@/lib/auth";
 import { emailAdmin, sendEmail, siteUrl } from "@/lib/email";
 import { adminAlert, orderAccepted } from "@/lib/email-templates";
+import { canAutoLabel, createBuybackLabel, type LabelRow } from "@/lib/shipping/labels";
 
 export const dynamic = "force-dynamic";
 
@@ -79,11 +80,12 @@ export async function POST(req: Request) {
       const [t] = await tx<{ id: string }[]>`
         insert into app.transactions (txn_ref, access_token_hash, quote_id, customer_id, method, agreed_offer_cents, status,
           imei_last4, imei_hash, ownership_attested, activation_lock_off, idempotency_key, retain_until,
-          user_id, payout_preference, attestations, same_day_requested)
+          user_id, payout_preference, attestations, same_day_requested, ship_from)
         values (${txnRef}, ${sha256(token)}, ${q.id}, ${c.id}, ${a.method}, ${amount}, 'QUOTE_ACCEPTED',
           ${imei.last4}, ${imei.hash}, true, true, ${a.idem}, now() + interval '7 years',
           ${viewer.userId}, ${tx.json({ method: a.payoutMethod, handle: a.payoutHandle } as never)},
-          ${tx.json({ ...a.attest, at: new Date().toISOString(), version: "2026-11" } as never)}, ${sameDay})
+          ${tx.json({ ...a.attest, at: new Date().toISOString(), version: "2026-11" } as never)}, ${sameDay},
+          ${a.method === "MAIL_IN" && a.address ? tx.json({ name: a.name, ...a.address } as never) : null})
         returning id`;
       await tx`insert into app.transaction_events (transaction_id, status, note, actor) values (${t.id}, 'QUOTE_ACCEPTED',
         ${sameDay ? "You accepted online and asked for same-day. We'll contact you to confirm a real time." : "You accepted online. Next: we email you a prepaid shipping label."},
@@ -105,11 +107,25 @@ export async function POST(req: Request) {
   if (!created) return json({ error: "Already accepted — check your email for your tracking link." }, 409);
 
   const trackPath = `/track/${token}`;
+
+  // Mail-in: buy the prepaid USPS label now (pay-on-use, so it costs nothing unless it's used). The order is
+  // already committed, so if Shippo is slow or says no, the customer still has their order and the admin is told.
+  let label: LabelRow | null = null;
+  if (a.method === "MAIL_IN" && (await canAutoLabel().catch(() => false))) {
+    try {
+      label = (await createBuybackLabel(created.id, "system:auto-label")).label;
+    } catch (e) {
+      console.error("[auto-label]", txnRef, String(e).slice(0, 300));
+      await db()`insert into app.admin_notifications (type, ref_id, title, preview, urgent)
+        values ('LABEL_FAILED', ${created.id}, ${`Label not made: ${txnRef}`}, ${`Make it from the order page. ${String((e as Error).message ?? e).slice(0, 160)}`}, true)`.catch(() => {});
+    }
+  }
+
   // Emails go out after the order is safely committed; a slow or missing provider never loses an order.
   const [customerMail] = await Promise.all([
-    sendEmail(a.email, orderAccepted({ name: a.name, txnRef, model, method: a.method, amountCents: amount, trackUrl: `${siteUrl()}${trackPath}` }), { template: "order_accepted", ref: txnRef }),
+    sendEmail(a.email, orderAccepted({ name: a.name, txnRef, model, method: a.method, amountCents: amount, trackUrl: `${siteUrl()}${trackPath}`, label: label ? { url: label.label_url, tracking: label.tracking_number } : null }), { template: "order_accepted", ref: txnRef }),
     emailAdmin(adminAlert({ title: `New buyback ${txnRef}`, preview: `${model} · ${METHOD_LABEL[a.method]} · ${usd(amount)}`, url: `${siteUrl()}/admin/orders/buyback/${txnRef}` }), { template: "admin_new_buyback", ref: txnRef }),
   ]);
 
-  return json({ txnRef, track: trackPath, emailed: customerMail === "SENT" });
+  return json({ txnRef, track: trackPath, emailed: customerMail === "SENT", label: !!label });
 }

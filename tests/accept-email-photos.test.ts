@@ -8,6 +8,7 @@ const good = {
   token: "a".repeat(43), method: "MAIL_IN", name: "Pat Seller", email: "pat@example.com", phone: "", imei: "490154203237518",
   payoutMethod: "VENMO", payoutHandle: "@pat", idem: "k".repeat(32),
   attest: Object.fromEntries(ATTESTATIONS.map(([k]) => [k, true])),
+  address: { street1: "123 Main St", city: "Ogden", state: "UT", zip: "84401" }, // mail-in: goes on the USPS label
 };
 
 test("accepting requires every ownership / lost-stolen / financing / Activation Lock box", () => {
