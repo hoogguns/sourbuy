@@ -1,6 +1,6 @@
 # BUILD_STATUS — Sour Buy
 
-_Last updated: 2026-11-08 · Iteration 4 complete (market values, Samsung Galaxy, bot guard, guides blog) · iteration 3 shipped 2026-11-05_
+_Last updated: 2026-11-13 · Iteration 5 in progress (immersive home page, Guides strip) · iteration 4 complete 2026-11-08_
 
 Legend: ✅ Implemented and tested · 🟡 Implemented but not tested · 🔑 Blocked by credentials · 🔎 Blocked by missing research · ⬜ Not implemented
 
@@ -15,6 +15,14 @@ Legend: ✅ Implemented and tested · 🟡 Implemented but not tested · 🔑 Bl
 - **CI**: ✅ `verify` and ✅ `e2e` green before every merge since PR #4 (latest: #13). 114+ browser checks at 320–1440 px, full quote → accept → tracking journey. Job time limits, an npm retry and a Playwright browser cache keep the Browser step from hanging.
 - **Legal**: Terms of Service and Privacy Policy approved by counsel for use on the site (2026-11-05); draft banners removed, and E2E fails if one comes back.
 - **Production (sourbuy.com on Lightsail)**: ✅ auto-deploy installed (PR #5 fixed dependency reuse on first deploy). ✅ Photo uploads fixed (PR #6: `/api/photos` skips the Node middleware, which broke multipart bodies). ✅ Live alerts verified: Realtime partitions created by the first browser connection and a database ping delivered.
+
+## Iteration 5 — in progress
+| Requirement | Status | Notes |
+|---|---|---|
+| Immersive home page | ✅ (E2E) | PR #15. Phone fully on screen on landing at every size (320×548 up to 1440), glass cracks once it's been in full view for 1.2 s. Pinned cracked-glass story (4 beats), reveal-on-scroll, scroll progress bar. Reduced motion and no-JavaScript visitors see everything. |
+| Home page sideways lock | ⏸ parked (PR #16, not merged) | `overflow-x: clip` + `touch-action: pan-y pinch-zoom` on the home page, calmer motion. The wobble Brandon saw went away on its own; kept in reserve. |
+| "Fresh from the Guides" strip on the home page | ✅ (unit + E2E with a mocked feed) · 🟡 live once posts are published | Latest 8 published posts from the WordPress blog, one at a time: category, title, teaser, link. Loads only when scrolled near; same-site request, published posts only, titles shown as plain text, only links under /selling-tech-guides/ kept. Moves on every 6 s, never while touched, hovered, focused, off screen or with reduced motion; pause/back/next buttons. Falls back to a "Browse the guides" link if WordPress can't be reached. |
+| Sour Buy Writer (WordPress plugin, outside this repo) | 🟡 tested with a stand-in WordPress | 1.1: Groq instead of Gemini (key at console.groq.com/keys). 1.2: starter set of 7 categories; the AI files each draft using category names and descriptions; "Sort uncategorized posts" (25 per click, one request). |
 
 ## Iteration 4 — what changed
 | Requirement | Status | Notes |
