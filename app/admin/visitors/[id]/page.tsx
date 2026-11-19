@@ -47,7 +47,7 @@ export default async function VisitorPage({ params, searchParams }: { params: Pr
             <input name="body" maxLength={500} required placeholder={s.live ? "Type a message" : "They're offline — messages only reach live visitors"} disabled={!s.live} className={inputCls} aria-label="Message" />
             <SubmitButton>Send</SubmitButton>
           </form>
-        ) : <p className="mt-3 text-sm text-stone">This visitor didn&rsquo;t opt in to messages.</p>}
+        ) : <p className="mt-3 text-sm text-stone">This visitor turned messages off in Privacy choices.</p>}
       </Card>
       <Card title="Where they went">
         <p className="mb-3 text-sm text-stone">Landed on {s.landing_path ?? "—"} from {s.referrer_host ?? "direct / unknown"}{Object.keys(s.utm ?? {}).length ? ` · ${Object.entries(s.utm).map(([k, v]) => `${k.replace("utm_", "")}=${v}`).join(", ")}` : ""}</p>
@@ -55,7 +55,7 @@ export default async function VisitorPage({ params, searchParams }: { params: Pr
           <Table head={["When", "What"]}>
             {events.map((e, i) => <tr key={i}><Td className="whitespace-nowrap">{t(e.at)}</Td><Td className="break-all">{e.type === "page_view" ? e.path : `Quote step: ${e.step}`}</Td></tr>)}
           </Table>
-        ) : <p className="text-stone">They didn&rsquo;t share usage stats.</p>}
+        ) : <p className="text-stone">This visitor turned usage stats off.</p>}
       </Card>
     </div>
   );
