@@ -196,7 +196,7 @@ export async function setQuoting(slug: string, on: boolean) {
   await db()`update app.device_models set quoting_enabled = ${on}, updated_at = now() where slug = ${slug}`;
   await audit(db(), actorOf(v), on ? "MODEL_QUOTING_ON" : "MODEL_QUOTING_OFF", "device_models", slug);
   invalidateCatalog();
-  revalidatePath("/", "layout");
+  revalidatePath("/admin", "layout");
   back("/admin/catalog", "ok", `${on ? "Enabled" : "Disabled"} instant quotes for ${slug}.`);
 }
 
@@ -230,6 +230,6 @@ export async function saveSetting(form: FormData) {
     await audit(tx, actorOf(v), "SETTING_SAVED", "settings", key, before?.value ?? null, value);
   });
   invalidateCatalog();
-  revalidatePath("/", "layout");
+  revalidatePath("/admin", "layout");
   back("/admin/settings", "ok", `Saved ${key}.`);
 }

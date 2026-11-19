@@ -234,7 +234,7 @@ export async function applyImport(id: string) {
     return rows.length;
   });
   if (applied < 0) back(`/admin/import/${id}`, "err", "That upload was already applied or discarded.");
-  revalidatePath("/", "layout");
+  revalidatePath("/admin", "layout");
   back(`/admin/import/${id}`, "ok", `Applied ${applied} change${applied === 1 ? "" : "s"}.`);
 }
 
