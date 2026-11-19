@@ -100,6 +100,12 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
                 Accept this offer
               </Link>
             )}
+            {/* Right under Accept: someone with a better offer in hand should see the way to it before they leave. */}
+            {!expired && !q.open_txn && (
+              <Link href={`/challenge/${token}`} className="tap flex w-full items-center justify-center rounded-full border-2 border-forest bg-lemon px-5 py-3 text-center font-bold text-forest hover:bg-lime">
+                The other guys offered more. Can you beat it?
+              </Link>
+            )}
           </div>
 
           <section className="mt-8" aria-labelledby="why">
@@ -156,11 +162,6 @@ export default async function QuotePage({ params, searchParams }: { params: Prom
             </button>
           </form>
         ) : null}
-        {r.status === "OK" && !expired && !q.open_txn && (
-          <Link href={`/challenge/${token}`} className="tap inline-flex items-center justify-center rounded-full border-2 border-forest bg-lemon px-5 py-3 text-center font-bold text-forest hover:bg-lime">
-            The other guys offered more. Can you beat it?
-          </Link>
-        )}
         <div className="flex flex-wrap justify-center gap-4 text-sm">
           <Link href={`/contact?ref=${q.quote_number}`} className="tap inline-flex items-center font-semibold text-forest underline">Ask a question</Link>
           <Link href="/condition-guide" className="tap inline-flex items-center font-semibold text-forest underline">Condition policy</Link>
