@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { browserFamily, deviceType, parseConsent, redactPath, referrerHost, utmFrom } from "../lib/telemetry";
+import { DEFAULT_CONSENT, browserFamily, deviceType, effectiveConsent, parseConsent, redactPath, referrerHost, utmFrom } from "../lib/telemetry";
 
 test("redactPath keeps paths, strips queries and secret tokens, skips private areas", () => {
   assert.equal(redactPath("/sell?model=iphone-15"), "/sell");
@@ -10,10 +10,18 @@ test("redactPath keeps paths, strips queries and secret tokens, skips private ar
   for (const p of ["/admin", "/admin/quotes", "/account", "/auth/callback?code=1", "/api/t"]) assert.equal(redactPath(p), null, p);
 });
 
-test("consent cookie parsing", () => {
+test("privacy-choices cookie parsing", () => {
   assert.deepEqual(parseConsent("a1m0"), { analytics: true, messaging: false });
   assert.deepEqual(parseConsent("a0m1"), { analytics: false, messaging: true });
   for (const bad of ["", null, undefined, "a1", "yes", "a2m1"]) assert.equal(parseConsent(bad as string), null);
+});
+
+test("everyone is included until they choose otherwise, and their choice always wins", () => {
+  assert.deepEqual(DEFAULT_CONSENT, { analytics: true, messaging: true });
+  for (const none of [undefined, null, "", "garbage"]) assert.deepEqual(effectiveConsent(none), { analytics: true, messaging: true }, String(none));
+  assert.deepEqual(effectiveConsent("a0m0"), { analytics: false, messaging: false });
+  assert.deepEqual(effectiveConsent("a1m0"), { analytics: true, messaging: false });
+  assert.deepEqual(effectiveConsent("a0m1"), { analytics: false, messaging: true });
 });
 
 test("coarse device, browser, referrer and UTM only", () => {

@@ -33,10 +33,10 @@ export default async function VisitorsPage({ searchParams }: { searchParams: Pro
 
   return (
     <div className="space-y-6">
-      <PageTitle sub="Only visitors who said yes to the consent banner appear here. They're anonymous references, not identified people.">Visitors</PageTitle>
+      <PageTitle sub="Everyone browsing appears here unless they turned it off in Privacy choices. They're anonymous references, not identified people.">Visitors</PageTitle>
       <Flash ok={sp.ok} err={sp.err} />
       <Card title={<span className="flex flex-wrap items-center gap-3"><span className="inline-flex items-center gap-2"><span className="h-3 w-3 rounded-full bg-lime-deep ring-4 ring-lime/50" aria-hidden />On the site now: {live.length}</span><AutoRefresh /></span>}>
-        {live.length === 0 ? <p className="text-stone">Nobody (who opted in) right now.</p> : (
+        {live.length === 0 ? <p className="text-stone">Nobody on the site right now.</p> : (
           <Table head={["Visitor", "Page", "Quote step", "Here for", "Last ping", "Message"]}>
             {live.map((s) => (
               <tr key={s.id}>
@@ -53,7 +53,7 @@ export default async function VisitorsPage({ searchParams }: { searchParams: Pro
                       <input name="body" maxLength={500} required placeholder="Say hi…" className={inputCls} aria-label={`Message ${s.visitor_ref}`} />
                       <SubmitButton>Send</SubmitButton>
                     </form>
-                  ) : <span className="text-xs text-stone">no messages</span>}
+                  ) : <span className="text-xs text-stone">messages off</span>}
                 </Td>
               </tr>
             ))}

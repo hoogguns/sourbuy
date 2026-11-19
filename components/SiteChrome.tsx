@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Logo } from "./Logo";
 import { AccountMenu } from "./AccountMenu";
 import { GuideCredits } from "./GuideCredits";
+import { PrivacyChoicesButton } from "./Telemetry";
 
 export function SiteHeader() {
   return (
@@ -62,6 +63,7 @@ export function SiteFooter() {
               </Link>
             ))}
             <a href={GUIDES_HREF} className={linkClass}>Guides</a>
+            <PrivacyChoicesButton className={`${linkClass} text-left`} />
           </nav>
           <div className="order-2 md:order-3">
             <GuideCredits variant="footer" />

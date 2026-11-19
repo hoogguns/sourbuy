@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { dismissConsent, expectNoHorizontalScroll } from "./helpers";
+import { expectNoHorizontalScroll } from "./helpers";
 
 const PAGES = [
   "/", "/sell", "/how-we-price-damage", "/condition-guide", "/same-day-utah", "/faq",
@@ -12,7 +12,6 @@ for (const path of PAGES) {
   test(`no sideways scrolling on ${path}`, async ({ page }) => {
     const res = await page.goto(path);
     expect(res?.status()).toBe(200);
-    await dismissConsent(page);
     await expect(page.locator("h1").first()).toBeVisible();
     await expectNoHorizontalScroll(page);
   });
@@ -42,7 +41,6 @@ test("the home page is locked sideways: it can't be pushed left or right anywher
 
 test("primary buttons are at least 44px tall", async ({ page }) => {
   await page.goto("/");
-  await dismissConsent(page);
   const sizes = await page.locator("a.tap, button.tap").evaluateAll((els) =>
     els.filter((e) => (e as HTMLElement).offsetParent !== null).map((e) => ({ h: e.getBoundingClientRect().height, t: (e.textContent ?? "").trim().slice(0, 40) }))
   );
