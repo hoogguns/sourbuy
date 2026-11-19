@@ -46,7 +46,7 @@ const i = (n: number) => ({ "--i": n }) as React.CSSProperties;
 
 export default function Home() {
   return (
-    <>
+    <div className="home-lock">
       <div className="scroll-progress" aria-hidden="true" />
 
       {/* HERO: on phones the order is headline → phone → the rest, so the whole phone is on screen when you land */}
@@ -197,6 +197,6 @@ export default function Home() {
       </section>
 
       <ScrollFX />
-    </>
+    </div>
   );
 }

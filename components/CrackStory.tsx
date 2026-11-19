@@ -38,15 +38,22 @@ export function CrackStory() {
 
   useEffect(() => {
     if (!("IntersectionObserver" in window)) return;
+    let settle = 0;
     const io = new IntersectionObserver(
       (entries) => {
-        for (const e of entries) if (e.isIntersecting) setBeat(Number((e.target as HTMLElement).dataset.beat));
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          const n = Number((e.target as HTMLElement).dataset.beat);
+          // Fling through the story and the phone doesn't flicker through every state; it settles where you stop.
+          window.clearTimeout(settle);
+          settle = window.setTimeout(() => setBeat(n), 140);
+        }
       },
       // A 2%-tall band 58% of the way down the screen: a beat is "current" while it crosses that line.
       { rootMargin: "-58% 0px -40% 0px" },
     );
     beatsRef.current.forEach((el) => el && io.observe(el));
-    return () => io.disconnect();
+    return () => { window.clearTimeout(settle); io.disconnect(); };
   }, []);
 
   return (
