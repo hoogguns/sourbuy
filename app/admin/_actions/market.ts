@@ -30,7 +30,7 @@ export async function checkNow() {
   const v = await requireAdmin();
   const r = await runMarketUpdate("ADMIN");
   await audit(db(), actorOf(v), "MARKET_CHECK_RUN", "market_runs", null, null, r);
-  revalidatePath("/", "layout");
+  revalidatePath("/admin", "layout");
   back(r.errors.length ? "err" : "ok", summary(r));
 }
 
@@ -40,7 +40,7 @@ export async function approve(form: FormData) {
   const list = ids(form);
   if (!all && !list.length) back("err", "Tick at least one value.");
   const n = await applyProposals(all ? "ALL" : list, v.userId, actorOf(v));
-  revalidatePath("/", "layout");
+  revalidatePath("/admin", "layout");
   back("ok", `${n} market value${n === 1 ? "" : "s"} now live.`);
 }
 
@@ -89,7 +89,7 @@ export async function saveSource(form: FormData) {
   });
   // Read it straight away so the result shows up on the page.
   const r = await runMarketUpdate("ADMIN");
-  revalidatePath("/", "layout");
+  revalidatePath("/admin", "layout");
   back(r.errors.length ? "err" : "ok", `Source saved. ${summary(r)}`);
 }
 

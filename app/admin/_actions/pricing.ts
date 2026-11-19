@@ -83,7 +83,7 @@ export async function publishDraft() {
     await audit(tx, actorOf(v), "RULE_SET_PUBLISHED", "pricing_rule_sets", d.id, { retired: old?.id ?? null }, { version: d.version });
     return d.version;
   });
-  revalidatePath("/", "layout");
+  revalidatePath("/admin", "layout");
   back("/admin/pricing", version ? "ok" : "err", version ? `Version ${version} is live. New quotes use it; existing quotes keep the price they were given.` : "No draft to publish.");
 }
 
@@ -113,7 +113,7 @@ export async function approveAllUnflagged() {
     return rows.length;
   });
   invalidateCatalog();
-  revalidatePath("/", "layout");
+  revalidatePath("/admin", "layout");
   back("/admin/pricing/spot-check", "ok", `Published ${n} market values. Those phones now get instant offers. Flagged ones are still waiting for you below.`);
 }
 
@@ -145,6 +145,6 @@ export async function saveBasis(form: FormData) {
     await audit(tx, actorOf(v), status === "APPROVED" ? "RESALE_BASIS_APPROVED" : "RESALE_BASIS_HIDDEN", "resale_basis", f.id, before, after);
   });
   invalidateCatalog();
-  revalidatePath("/", "layout");
+  revalidatePath("/admin", "layout");
   back(ret, "ok", status === "APPROVED" ? "Saved and live." : "Hidden — customers won't see that storage size until you approve it again.");
 }
