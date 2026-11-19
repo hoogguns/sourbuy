@@ -16,6 +16,12 @@ test("quote → accept → tracking, start to finish", async ({ page }) => {
   await expect(challenge).toBeVisible();
   await expect(challenge).toHaveAttribute("href", /\/challenge\//);
   expect(await challenge.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("2px");
+  // It sits directly under "Accept this offer", nothing in between.
+  const accept = page.getByRole("link", { name: "Accept this offer" });
+  expect(await accept.evaluate((el) => el.nextElementSibling?.textContent?.trim())).toBe("The other guys offered more. Can you beat it?");
+  const [a, c] = [await accept.boundingBox(), await challenge.boundingBox()];
+  expect(c!.y - (a!.y + a!.height), "gap between Accept and the challenge link").toBeLessThanOrEqual(16);
+  expect(c!.y).toBeGreaterThan(a!.y);
 
   await page.getByRole("link", { name: "Accept this offer" }).click();
   await expect(page.getByRole("heading", { name: /make it official/ })).toBeVisible();
