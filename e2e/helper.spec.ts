@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { mintHelperKey } from "../lib/helper-key";
 import { E2E_HELPER_SECRET } from "./helper-env";
-import { dismissConsent } from "./helpers";
 
 /**
  * Helper keys against a real server (started with E2E_HELPER_SECRET in playwright.config.ts). Requests carry a
@@ -29,7 +28,6 @@ test("a helper key skips the quote caps and the scripting-tool block; a forged o
 test("a browser can store a helper key at /helper, and forget it", async ({ page }, info) => {
   test.skip(info.project.name !== "390", "runs once");
   await page.goto("/helper");
-  await dismissConsent(page);
   await page.getByLabel("Helper key").fill("sbk_00000000_99999_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
   await page.getByRole("button", { name: "Use this key" }).click();
   await expect(page.getByText("That key didn’t work")).toBeVisible();

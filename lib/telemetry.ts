@@ -58,11 +58,27 @@ export function utmFrom(url: string): Record<string, string> {
   return out;
 }
 
-/** Consent cookie format: "a1m0" = analytics yes, messaging no. */
-export function parseConsent(v: string | undefined | null): { analytics: boolean; messaging: boolean } | null {
+export type Consent = { analytics: boolean; messaging: boolean };
+
+/** Privacy-choices cookie format: "a1m0" = usage stats on, messages off. Set only when the visitor makes a choice. */
+export function parseConsent(v: string | undefined | null): Consent | null {
   const m = /^a([01])m([01])$/.exec(v ?? "");
   return m ? { analytics: m[1] === "1", messaging: m[2] === "1" } : null;
 }
+
+/**
+ * Everyone is included until they say otherwise (Privacy choices, in the footer). The privacy policy
+ * describes this; stats stay with Sour Buy and are never sold.
+ */
+export const DEFAULT_CONSENT: Consent = { analytics: true, messaging: true };
+
+/** What applies to this visitor: their own choice if they made one, otherwise the default. */
+export function effectiveConsent(cookie: string | undefined | null): Consent {
+  return parseConsent(cookie) ?? DEFAULT_CONSENT;
+}
+
+/** Recorded with every choice a visitor makes, so we know which policy text they saw. */
+export const POLICY_VERSION = "2026-11-19";
 
 export const LIVE_SECONDS = 60;
 export const NEW_VISIT_MINUTES = 30;

@@ -8,7 +8,7 @@ function back(path: string, kind: "ok" | "err", msg: string): never {
   redirect(`${path}${path.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}`);
 }
 
-/** Message one live visitor who opted in to messages. Typed by you; nothing is sent automatically. */
+/** Message one live visitor who hasn't turned messages off. Typed by you; nothing is sent automatically. */
 export async function sendVisitorMessage(form: FormData) {
   const v = await requireAdmin();
   const id = String(form.get("sessionId") ?? "");
@@ -18,7 +18,7 @@ export async function sendVisitorMessage(form: FormData) {
   if (!body || body.length > 500) back(ret, "err", "Write a message (up to 500 characters).");
   const [s] = await db()<{ ok: boolean; live: boolean }[]>`
     select consent_messaging ok, last_seen > now() - make_interval(secs => ${LIVE_SECONDS * 1.5}) live from app.visitor_sessions where id = ${id}`;
-  if (!s?.ok) back(ret, "err", "That visitor hasn't agreed to messages.");
+  if (!s?.ok) back(ret, "err", "That visitor turned messages off in Privacy choices.");
   if (!s.live) back(ret, "err", "They've left the site, so the message wouldn't reach them.");
   // The insert rings the visitor's realtime doorbell (trigger in migration 0005).
   await db()`insert into app.visitor_messages (session_id, direction, body, sent_by) values (${id}, 'ADMIN_TO_VISITOR', ${body}, ${v.userId})`;

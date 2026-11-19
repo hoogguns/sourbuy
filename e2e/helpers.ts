@@ -12,13 +12,6 @@ export function randomImei(): string {
   return [...d, (10 - (sum % 10)) % 10].join("");
 }
 
-/** Say no to analytics so the consent sheet doesn't cover the wizard's buttons. */
-export async function dismissConsent(page: Page) {
-  // The sheet appears after hydration, so give it a moment rather than checking once.
-  const reject = page.getByRole("button", { name: "Reject", exact: true });
-  await reject.waitFor({ state: "visible", timeout: 4000 }).then(() => reject.click(), () => {});
-}
-
 /**
  * Activate a control the way a keyboard user would. The wizard keeps a fixed action bar at the bottom of
  * the screen; on a 320px phone it can sit over an option, and a pointer click would hit the bar instead.
@@ -52,7 +45,6 @@ export async function expectNoHorizontalScroll(page: Page) {
 /** Walk the quote wizard from the ZIP to the review screen. Returns at the review step. */
 export async function walkWizard(page: Page, opts: { condition: "Great" | "except" }) {
   await page.goto("/sell");
-  await dismissConsent(page);
   await page.getByLabel("ZIP code").fill("84401");
   await page.getByRole("button", { name: "Continue" }).click();
   await press(page.getByRole("button", { name: /^Phone/ }));
