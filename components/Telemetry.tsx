@@ -3,15 +3,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { LogoIcon } from "./Logo";
 import { useDoorbell } from "@/lib/doorbell";
+import { DEFAULT_CONSENT, parseConsent, type Consent } from "@/lib/telemetry";
 
-type Consent = { analytics: boolean; messaging: boolean };
 type Msg = { id: string; body: string };
 
-const readConsent = (): Consent | null => {
-  const m = /(?:^|; )sb_consent=a([01])m([01])/.exec(document.cookie);
-  return m ? { analytics: m[1] === "1", messaging: m[2] === "1" } : null;
-};
-const writeConsent = (c: Consent) => {
+/** The visitor's own choice, if they've made one in Privacy choices. */
+const readChoice = (): Consent | null => parseConsent(/(?:^|; )sb_consent=([^;]*)/.exec(document.cookie)?.[1]);
+const writeChoice = (c: Consent) => {
   document.cookie = `sb_consent=a${c.analytics ? 1 : 0}m${c.messaging ? 1 : 0}; Max-Age=${180 * 86400}; Path=/; SameSite=Lax${location.protocol === "https:" ? "; Secure" : ""}`;
 };
 const send = (body: object) =>
@@ -19,20 +17,37 @@ const send = (body: object) =>
     .then((r) => (r.ok ? r.json() : null))
     .catch(() => null);
 
+/** Opens the Privacy choices panel from anywhere (the footer link, the privacy policy). */
+export const PRIVACY_EVENT = "sb:privacy";
+export function PrivacyChoicesButton({ className }: { className?: string }) {
+  return (
+    <button type="button" className={className} onClick={() => window.dispatchEvent(new Event(PRIVACY_EVENT))}>
+      Privacy choices
+    </button>
+  );
+}
+
 /**
- * Consent banner + consented page views + presence heartbeat + the floating message bubble.
- * Nothing is sent until the visitor says yes; "Reject" stores only the refusal itself.
+ * Page views, presence heartbeat and the floating message bubble.
+ * Everyone is included by default, as the privacy policy says; Privacy choices (footer) turns either part off.
+ * Turning both off deletes the visitor's session on the server, and nothing more is sent.
  */
 export function Telemetry() {
   const pathname = usePathname();
-  const [consent, setConsent] = useState<Consent | null | undefined>(undefined);
-  const [customize, setCustomize] = useState(false);
+  // undefined until mounted (the cookie can only be read in the browser), then the visitor's choice or the default.
+  const [consent, setConsent] = useState<Consent | undefined>(undefined);
+  const [panel, setPanel] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [rt, setRt] = useState<string | null>(null);
   const seen = useRef(new Set<string>());
   const hidden = pathname.startsWith("/admin");
 
-  useEffect(() => setConsent(readConsent()), []);
+  useEffect(() => setConsent(readChoice() ?? DEFAULT_CONSENT), []);
+  useEffect(() => {
+    const open = () => setPanel(true);
+    window.addEventListener(PRIVACY_EVENT, open);
+    return () => window.removeEventListener(PRIVACY_EVENT, open);
+  }, []);
 
   const ingest = useCallback((d: { messages?: Msg[]; rt?: string } | null) => {
     if (d?.rt) setRt(d.rt);
@@ -69,46 +84,50 @@ export function Telemetry() {
   }, [consent, hidden, ingest]);
 
   const choose = (c: Consent) => {
-    writeConsent(c);
+    writeChoice(c);
     setConsent(c);
-    setCustomize(false);
-    if (!c.messaging) setRt(null);
+    setPanel(false);
+    if (!c.messaging) { setRt(null); setMsgs([]); }
     send({ type: "consent", ...c });
   };
 
-  if (consent === undefined || hidden) return null;
+  if (consent === undefined) return null;
 
   return (
     <>
-      {consent === null && (
-        <div role="dialog" aria-labelledby="consent-title" className="safe-bottom fixed inset-x-0 bottom-0 z-40 px-3">
-          <div className="mx-auto max-w-xl rounded-[var(--radius-card)] border border-forest/15 bg-white p-4 shadow-2xl shadow-forest/20">
-            <p id="consent-title" className="font-bold text-forest">Mind if we take notes?</p>
-            <p className="mt-1 text-sm text-ink/75">
-              With your OK we measure which pages help (anonymously — no ads, no selling data) and a real person can say hi while you&rsquo;re here.
-              Saying no changes nothing about your offer. <a href="/privacy" className="font-semibold underline">Privacy policy</a>
-            </p>
-            {customize && (
-              <form className="mt-3 space-y-2" onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); choose({ analytics: f.get("a") === "on", messaging: f.get("m") === "on" }); }}>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="a" className="h-5 w-5" /> Anonymous usage stats</label>
-                <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="m" className="h-5 w-5" /> Let a person message me while I&rsquo;m on the site</label>
-                <button className="tap rounded-full bg-forest px-4 font-bold text-lime">Save choices</button>
-              </form>
-            )}
-            {!customize && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button onClick={() => choose({ analytics: true, messaging: true })} className="tap rounded-full bg-forest px-4 font-bold text-lime">Accept</button>
-                <button onClick={() => choose({ analytics: false, messaging: false })} className="tap rounded-full border-2 border-forest px-4 font-bold text-forest">Reject</button>
-                <button onClick={() => setCustomize(true)} className="tap px-2 text-sm font-semibold text-forest underline">Customize</button>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-      {consent?.messaging && msgs.length > 0 && (
+      {panel && <PrivacyPanel consent={consent} onSave={choose} onClose={() => setPanel(false)} />}
+      {!hidden && consent.messaging && msgs.length > 0 && (
         <Bubble key={msgs[0].id} msg={msgs[0]} onDone={(id) => { setMsgs((m) => m.filter((x) => x.id !== id)); send({ type: "dismiss", id }); }} />
       )}
     </>
+  );
+}
+
+function PrivacyPanel({ consent, onSave, onClose }: { consent: Consent; onSave: (c: Consent) => void; onClose: () => void }) {
+  const first = useRef<HTMLInputElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  return (
+    <div role="dialog" aria-modal="false" aria-labelledby="privacy-title" className="safe-bottom fixed inset-x-0 bottom-0 z-40 px-3"
+      onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <form
+        className="mx-auto max-w-xl rounded-[var(--radius-card)] border border-forest/15 bg-white p-4 shadow-2xl shadow-forest/20"
+        onSubmit={(e) => { e.preventDefault(); const f = new FormData(e.currentTarget); onSave({ analytics: f.get("a") === "on", messaging: f.get("m") === "on" }); }}
+      >
+        <p id="privacy-title" className="font-bold text-forest">Privacy choices</p>
+        <p className="mt-1 text-sm text-ink/75">
+          We count which pages and quote steps people reach so we can fix what isn&rsquo;t working, and a real person can say hi while
+          you&rsquo;re here. It stays with Sour Buy and is never sold. <a href="/privacy" className="font-semibold underline">Privacy policy</a>
+        </p>
+        <div className="mt-3 space-y-2">
+          <label className="flex items-center gap-2 text-sm"><input ref={first} type="checkbox" name="a" defaultChecked={consent.analytics} className="h-5 w-5" /> Usage stats (pages visited, quote steps reached)</label>
+          <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="m" defaultChecked={consent.messaging} className="h-5 w-5" /> Let a real person message me while I&rsquo;m on the site</label>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button className="tap rounded-full bg-forest px-4 font-bold text-lime">Save choices</button>
+          <button type="button" onClick={onClose} className="tap px-2 text-sm font-semibold text-forest underline">Close</button>
+        </div>
+      </form>
+    </div>
   );
 }
 

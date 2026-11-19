@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { z } from "zod";
 import { db } from "@/lib/db";
 import { isSameOrigin, json, newReference, newSecret, rateLimit, sha256 } from "@/lib/security";
-import { NEW_VISIT_MINUTES, browserFamily, deviceType, parseConsent, redactPath, referrerHost, utmFrom } from "@/lib/telemetry";
+import { NEW_VISIT_MINUTES, POLICY_VERSION, browserFamily, deviceType, effectiveConsent, redactPath, referrerHost, utmFrom } from "@/lib/telemetry";
 
 export const dynamic = "force-dynamic";
 
@@ -19,8 +19,9 @@ const body = z.discriminatedUnion("type", [
 type Session = { id: string; last_seen: Date; rt_topic: string };
 
 /**
- * One endpoint for consented analytics, presence heartbeats and the visitor side of chat.
- * No consent → nothing is stored. No fingerprinting: identity is a random httpOnly cookie.
+ * One endpoint for site-usage stats, presence heartbeats and the visitor side of chat.
+ * Everyone is included by default (see the privacy policy); a visitor who turns both off in Privacy choices
+ * has their session deleted and nothing more is stored. No fingerprinting: identity is a random httpOnly cookie.
  * Visitors who allow messages also get their doorbell channel name (rt) so a new message shows up
  * instantly instead of waiting for the next heartbeat.
  */
@@ -32,12 +33,12 @@ export async function POST(req: Request) {
   const b = parsed.data;
   const store = await cookies();
   const sql = db();
-  const consent = b.type === "consent" ? { analytics: b.analytics, messaging: b.messaging } : parseConsent(store.get("sb_consent")?.value);
+  const consent = b.type === "consent" ? { analytics: b.analytics, messaging: b.messaging } : effectiveConsent(store.get("sb_consent")?.value);
 
   if (b.type === "consent") {
     const vid = store.get(VID)?.value;
     const ref = vid ? (await sql<{ visitor_ref: string }[]>`select visitor_ref from app.visitor_sessions where token_hash = ${sha256(vid)}`)[0]?.visitor_ref : undefined;
-    await sql`insert into app.consent_records (visitor_ref, analytics, messaging, policy_version) values (${ref ?? "anonymous"}, ${b.analytics}, ${b.messaging}, '2026-11')`;
+    await sql`insert into app.consent_records (visitor_ref, analytics, messaging, policy_version) values (${ref ?? "anonymous"}, ${b.analytics}, ${b.messaging}, ${POLICY_VERSION})`;
     if (!b.analytics && !b.messaging) {
       // Withdrawal: forget the session (events and messages cascade) and drop the cookie.
       if (vid) await sql`delete from app.visitor_sessions where token_hash = ${sha256(vid)}`;
@@ -53,7 +54,7 @@ export async function POST(req: Request) {
     return json({ ok: true });
   }
 
-  if (!consent || (!consent.analytics && !consent.messaging)) return json({ ok: true, messages: [] });
+  if (!consent.analytics && !consent.messaging) return json({ ok: true, messages: [] });
 
   // Find or create the pseudonymous session.
   let vid = store.get(VID)?.value;
@@ -75,6 +76,9 @@ export async function POST(req: Request) {
         ${consent.analytics}, ${consent.messaging})
       returning id, last_seen, rt_topic`;
     store.set(VID, vid, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge: 180 * 86400 });
+    // The privacy policy promises usage records are deleted 180 days after the first visit. A new visitor arriving
+    // is a cheap moment to clear the expired ones (their events and messages go with them).
+    await sql`delete from app.visitor_sessions where expires_at < now()`;
   } else {
     const newVisit = Date.now() - s.last_seen.getTime() > NEW_VISIT_MINUTES * 60_000;
     await sql`update app.visitor_sessions set last_seen = now(), consent_analytics = ${consent.analytics}, consent_messaging = ${consent.messaging},
