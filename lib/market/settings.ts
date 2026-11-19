@@ -5,7 +5,7 @@ import { DEFAULT_RULES, type MarketRules } from "./decide";
 export interface FormulaSettings {
   enabled: boolean;
   default: FormulaParams;
-  /** per manufacturer slug, e.g. Samsung phones lose value faster than iPhones */
+  /** per manufacturer slug (Samsung phones lose value faster than iPhones), plus "<slug>-tablet" for that maker's tablets (e.g. "apple-tablet" for iPads) */
   byManufacturer: Record<string, FormulaParams>;
 }
 
@@ -14,7 +14,13 @@ export const DEFAULT_FORMULA_SETTINGS: FormulaSettings = {
   default: DEFAULT_FORMULA,
   // Samsung flagships lose value faster than iPhones. A cautious first guess (not fitted to data yet):
   // refit it in admin once some Galaxy values are approved.
-  byManufacturer: { samsung: { start: 0.8, annual: 0.72, storageShare: 0.5, floor: 0.06 } },
+  byManufacturer: {
+    samsung: { start: 0.8, annual: 0.72, storageShare: 0.5, floor: 0.06 },
+    // Tablets, also first guesses and meant to land a little under typical used prices: refit them in admin once
+    // some tablet values are approved. Migration 0012 stores these same numbers.
+    "apple-tablet": { start: 0.9, annual: 0.84, storageShare: 0.4, floor: 0.1 },
+    "samsung-tablet": { start: 0.8, annual: 0.8, storageShare: 0.4, floor: 0.06 },
+  },
 };
 
 const num = (v: unknown, lo: number, hi: number, fallback: number) => {

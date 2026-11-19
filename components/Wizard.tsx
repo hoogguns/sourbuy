@@ -8,12 +8,18 @@ import {
 } from "@/lib/damage";
 import { DefectGlyph, PhoneDiagram } from "./PhoneDiagram";
 
-type Model = { slug: string; manufacturer?: string; name: string; generation: string; quotingEnabled: boolean; storage: number[]; colors: string[] };
+type Model = {
+  slug: string; manufacturer?: string; name: string; generation: string; quotingEnabled: boolean; storage: number[]; colors: string[];
+  /** "phone" when missing; tablets also carry family (picked first) and connectivity (Wi-Fi models skip the carrier questions) */
+  category?: string; family?: string; connectivity?: "WIFI" | "CELLULAR";
+};
 type Answers = {
   zip?: string;
   eligibility?: { sameDayEligible: boolean; city?: string } | null;
   category?: string;
   manufacturer?: string;
+  /** tablets: the family picked on the model step ("iPad Air 11-inch (M3)"); modelSlug is then its Wi-Fi or cellular version */
+  family?: string;
   modelSlug?: string;
   storageGb?: number;
   color?: string;
@@ -39,7 +45,7 @@ const gbLabel = (gb: number) => (gb >= 1024 ? `${gb / 1024}TB` : `${gb}GB`);
 /** Where to find things on each brand's phones. "Not sure" is always an answer, so these only need to help. */
 const HINTS = {
   apple: {
-    noun: "iPhone", search: "Search, e.g. 14 Pro",
+    noun: "iPhone", thing: "phone", search: "Search, e.g. 14 Pro",
     model: "Not sure? Settings → General → About shows the model name.",
     storage: "Settings → General → About → Capacity",
     lock: "Settings → General → About → Carrier Lock says ‘No SIM restrictions’ when it's unlocked.",
@@ -47,15 +53,36 @@ const HINTS = {
     unlocked: "Bought unlocked (Apple, Best Buy unlocked…)",
   },
   samsung: {
-    noun: "Galaxy", search: "Search, e.g. S24 Ultra",
+    noun: "Galaxy", thing: "phone", search: "Search, e.g. S24 Ultra",
     model: "Not sure? Settings → About phone shows the model name.",
     storage: "Settings → Device care (or Battery and device care) → Storage",
     lock: "Not sure? Pick “I'm not sure” and we'll check it at inspection.",
     battery: "Samsung Members app → Diagnostics → Battery status. No percentage there? Pick “I'm not sure”.",
     unlocked: "Bought unlocked (Samsung, Best Buy unlocked…)",
   },
+  ipad: {
+    noun: "iPad", thing: "iPad", search: "Search, e.g. Air 11-inch",
+    model: "Not sure? Settings → General → About shows the model name.",
+    storage: "Settings → General → About → Capacity",
+    lock: "Settings → General → About → Carrier Lock says ‘No SIM restrictions’ when it's unlocked.",
+    battery: "Only some newer iPads show a battery percentage (Settings → Battery → Battery Health). Not there? Pick “I'm not sure”.",
+    unlocked: "Bought unlocked (Apple, Best Buy unlocked…)",
+  },
+  galaxyTab: {
+    noun: "Galaxy Tab", thing: "tablet", search: "Search, e.g. S9 FE",
+    model: "Not sure? Settings → About tablet shows the model name.",
+    storage: "Settings → Device care (or Battery and device care) → Storage",
+    lock: "Not sure? Pick “I'm not sure” and we'll check it at inspection.",
+    battery: "Samsung Members app → Diagnostics → Battery status. No percentage there? Pick “I'm not sure”.",
+    unlocked: "Bought unlocked (Samsung, Best Buy unlocked…)",
+  },
 } as const;
-const hintsFor = (manufacturer?: string) => HINTS[manufacturer === "samsung" ? "samsung" : "apple"];
+const hintsFor = (manufacturer?: string, category?: string) =>
+  category === "tablet" ? HINTS[manufacturer === "samsung" ? "galaxyTab" : "ipad"] : HINTS[manufacturer === "samsung" ? "samsung" : "apple"];
+const categoryOf = (m: Model) => m.category ?? "phone";
+/** The Wi-Fi and cellular versions of the tablet family the customer picked (one entry when there's only one). */
+const familyOptions = (models: Model[] | null, a: Answers) =>
+  a.category === "tablet" && a.family ? (models ?? []).filter((m) => categoryOf(m) === "tablet" && m.family === a.family && (m.manufacturer ?? "apple") === a.manufacturer) : [];
 
 const CARRIERS: [string, string][] = [
   ["UNLOCKED", "Bought unlocked"], ["ATT", "AT&T"], ["VERIZON", "Verizon"], ["TMOBILE", "T-Mobile"],
@@ -71,12 +98,18 @@ const CONDITIONS: [string, string, string][] = [
   ["FAIR", "Fair", "Heavy wear or small dings; everything works"],
 ];
 
-type StepId = "zip" | "category" | "manufacturer" | "model" | "storage" | "color" | "carrier" | "lock" | "financing" | "battery" | "condition" | "damage" | "review";
+type StepId = "zip" | "category" | "manufacturer" | "model" | "connectivity" | "storage" | "color" | "carrier" | "lock" | "financing" | "battery" | "condition" | "damage" | "review";
 
-function stepsFor(a: Answers): StepId[] {
+function stepsFor(a: Answers, models: Model[] | null): StepId[] {
   const s: StepId[] = a.zipLast ? [] : ["zip"];
-  s.push("category", "manufacturer", "model", "storage", "color", "carrier");
-  if (a.originalCarrier !== "UNLOCKED") s.push("lock");
+  s.push("category", "manufacturer", "model");
+  if (familyOptions(models, a).length > 1) s.push("connectivity");
+  s.push("storage", "color");
+  // A Wi-Fi-only tablet has no carrier to ask about.
+  if (models?.find((m) => m.slug === a.modelSlug)?.connectivity !== "WIFI") {
+    s.push("carrier");
+    if (a.originalCarrier !== "UNLOCKED") s.push("lock");
+  }
   s.push("financing", "battery", "condition");
   if (a.condition === "EXCEPT") s.push("damage");
   if (a.zipLast) s.push("zip");
@@ -162,7 +195,7 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
     const m = models.find((x) => x.slug === initialModel);
     if (!m) return;
     const storageGb = initialStorage && m.storage.includes(initialStorage) ? initialStorage : undefined;
-    setA((prev) => ({ zip: prev.zip, category: "phone", manufacturer: m.manufacturer ?? "apple", modelSlug: m.slug, storageGb, zipLast: true }));
+    setA((prev) => ({ zip: prev.zip, category: categoryOf(m), manufacturer: m.manufacturer ?? "apple", family: m.family, modelSlug: m.slug, storageGb, zipLast: true }));
     setStep(storageGb ? "color" : "storage");
     router.replace("/sell", { scroll: false });
   }, [loaded, models, initialModel, initialStorage, router]);
@@ -182,7 +215,7 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
     }, 400);
   }, [a, step, loaded]);
 
-  const steps = stepsFor(a);
+  const steps = stepsFor(a, models);
   const idx = Math.max(0, steps.indexOf(step));
   const model = models?.find((m) => m.slug === a.modelSlug);
   const set = (patch: Partial<Answers>) => setA((prev) => ({ ...prev, ...patch }));
@@ -191,20 +224,44 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
   const nextStep = (patch: Partial<Answers> = {}) => {
     const merged = { ...a, ...patch };
     setA(merged);
-    const seq = stepsFor(merged);
+    const seq = stepsFor(merged, models);
     go(seq[Math.min(seq.indexOf(step) + 1, seq.length - 1)]);
   };
   const back = () => { if (idx > 0) go(steps[idx - 1]); };
 
-  const h = hintsFor(a.manufacturer);
-  const hasSamsung = !!models?.some((m) => m.manufacturer === "samsung");
+  const h = hintsFor(a.manufacturer, a.category);
+  const tablet = a.category === "tablet";
+  const hasSamsung = !!models?.some((m) => m.manufacturer === "samsung" && categoryOf(m) === (a.category ?? "phone"));
+  const hasSamsungPhones = !!models?.some((m) => m.manufacturer === "samsung" && categoryOf(m) === "phone");
+  const hasTablets = !!models?.some((m) => categoryOf(m) === "tablet");
+  const hasGalaxyTabs = !!models?.some((m) => m.manufacturer === "samsung" && categoryOf(m) === "tablet");
   const grouped = useMemo(() => {
     const brand = a.manufacturer === "samsung" ? "samsung" : "apple";
-    const list = (models ?? []).filter((m) => (m.manufacturer ?? "apple") === brand && m.name.toLowerCase().includes(filter.toLowerCase()));
+    const category = a.category ?? "phone";
+    const q = filter.toLowerCase();
+    const seen = new Set<string>();
+    const list = (models ?? []).filter((m) => {
+      if ((m.manufacturer ?? "apple") !== brand || categoryOf(m) !== category) return false;
+      // A tablet is listed once by family; its Wi-Fi and cellular versions are the next question.
+      const label = m.family ?? m.name;
+      if (!label.toLowerCase().includes(q) || seen.has(label)) return false;
+      seen.add(label);
+      return true;
+    });
     const out = new Map<string, Model[]>();
     for (const m of list) out.set(m.generation, [...(out.get(m.generation) ?? []), m]);
     return [...out.entries()];
-  }, [models, filter, a.manufacturer]);
+  }, [models, filter, a.manufacturer, a.category]);
+  const options = familyOptions(models, a);
+  const pickCategory = (category: string) =>
+    nextStep(category === a.category ? {} : { category, manufacturer: undefined, family: undefined, modelSlug: undefined, storageGb: undefined, color: undefined });
+  const pickModel = (m: Model) => {
+    if (!tablet) return nextStep({ modelSlug: m.slug, storageGb: undefined, color: undefined });
+    const versions = familyOptions(models, { ...a, family: m.family });
+    // One version: that's the model. Two: keep the one already picked (going back and forward), else ask.
+    const keep = versions.some((v) => v.slug === a.modelSlug) ? a.modelSlug : undefined;
+    nextStep({ family: m.family, modelSlug: versions.length === 1 ? versions[0].slug : keep, storageGb: undefined, color: undefined });
+  };
 
   const defects = a.defects ?? [];
   const damage = { defects, f: a.f ?? {} };
@@ -236,7 +293,9 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
       const dmg = a.condition === "EXCEPT" ? damageToEngine(damage) : { defects: [], followUps: {}, restricted: false };
       const body = {
         zip: a.zip, modelSlug: a.modelSlug, storageGb: a.storageGb, color: a.color,
-        originalCarrier: a.originalCarrier, lockStatus: a.originalCarrier === "UNLOCKED" ? "UNLOCKED" : a.lockStatus,
+        // A Wi-Fi-only tablet was never tied to a carrier.
+        originalCarrier: model?.connectivity === "WIFI" ? "UNLOCKED" : a.originalCarrier,
+        lockStatus: model?.connectivity === "WIFI" || a.originalCarrier === "UNLOCKED" ? "UNLOCKED" : a.lockStatus,
         financing: dmg.restricted ? "RESTRICTED" : a.financing, battery: a.battery,
         condition: a.condition === "EXCEPT" ? a.restCondition ?? "GREAT" : a.condition,
         defects: dmg.defects,
@@ -280,12 +339,15 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
         <section>
           <Heading focusKey={step} sub={a.zipLast ? undefined : a.eligibility?.sameDayEligible ? `Good news: same-day options may be available around ${a.eligibility.city}.` : "Mail-in is available for your ZIP."}>What are you selling?</Heading>
           <div className="mt-6 grid gap-3">
-            <Option title="Phone" sub={hasSamsung ? "iPhones and Galaxy S phones get an instant offer" : "iPhones get an instant offer"} selected={a.category === "phone"} onClick={() => nextStep({ category: "phone" })} />
-            {[["tablet", "Tablet"], ["watch", "Watch"], ["laptop", "Laptop"]].map(([v, l]) => (
+            <Option title="Phone" sub={hasSamsungPhones ? "iPhones and Galaxy S phones get an instant offer" : "iPhones get an instant offer"} selected={a.category === "phone"} onClick={() => pickCategory("phone")} />
+            {hasTablets && (
+              <Option title="Tablet" sub={hasGalaxyTabs ? "iPads and Galaxy Tabs get an instant offer" : "iPads get an instant offer"} selected={a.category === "tablet"} onClick={() => pickCategory("tablet")} />
+            )}
+            {(hasTablets ? [["watch", "Watch"], ["laptop", "Laptop"]] : [["tablet", "Tablet"], ["watch", "Watch"], ["laptop", "Laptop"]]).map(([v, l]) => (
               <Option key={v} title={l} sub="Human quote — we'll price it by hand" selected={a.category === v} onClick={() => set({ category: v })} />
             ))}
           </div>
-          {a.category && a.category !== "phone" && (
+          {a.category && a.category !== "phone" && !(tablet && hasTablets) && (
             <div className="mt-6 rounded-2xl bg-lemon p-5">
               <p className="font-bold text-forest">We don&rsquo;t have automatic pricing for {a.category}s yet.</p>
               <p className="mt-1 text-ink/80">Rather than show a made-up number, we&rsquo;ll quote it by hand.</p>
@@ -299,14 +361,16 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
         <section>
           <Heading focusKey={step}>Who made it?</Heading>
           <div className="mt-6 grid gap-3">
-            <Option title="Apple" sub="iPhone" selected={a.manufacturer === "apple"} onClick={() => nextStep({ manufacturer: "apple", modelSlug: a.manufacturer === "apple" ? a.modelSlug : undefined })} />
+            <Option title="Apple" sub={tablet ? "iPad" : "iPhone"} selected={a.manufacturer === "apple"} onClick={() => nextStep(a.manufacturer === "apple" ? {} : { manufacturer: "apple", family: undefined, modelSlug: undefined })} />
             {hasSamsung && (
-              <Option title="Samsung" sub="Galaxy S series (S21 and newer)" selected={a.manufacturer === "samsung"} onClick={() => nextStep({ manufacturer: "samsung", modelSlug: a.manufacturer === "samsung" ? a.modelSlug : undefined })} />
+              <Option title="Samsung" sub={tablet ? "Galaxy Tab (2022 and newer)" : "Galaxy S series (S21 and newer)"} selected={a.manufacturer === "samsung"} onClick={() => nextStep(a.manufacturer === "samsung" ? {} : { manufacturer: "samsung", family: undefined, modelSlug: undefined })} />
             )}
-            <Option title="Someone else" sub={hasSamsung ? "Google, Motorola, other Galaxy models — human quote for now" : "Samsung, Google, and friends — human quote for now"} selected={a.manufacturer === "other"} onClick={() => set({ manufacturer: "other" })} />
+            <Option title="Someone else"
+              sub={tablet ? "Lenovo, Amazon Fire, Microsoft Surface — human quote for now" : hasSamsung ? "Google, Motorola, other Galaxy models — human quote for now" : "Samsung, Google, and friends — human quote for now"}
+              selected={a.manufacturer === "other"} onClick={() => set({ manufacturer: "other" })} />
           </div>
           {a.manufacturer === "other" && (
-            <Link href="/contact?topic=other-phone" className="tap mt-6 inline-flex items-center rounded-full bg-forest px-5 font-bold text-lime">Request a manual quote</Link>
+            <Link href={`/contact?topic=other-${tablet ? "tablet" : "phone"}`} className="tap mt-6 inline-flex items-center rounded-full bg-forest px-5 font-bold text-lime">Request a manual quote</Link>
           )}
         </section>
       )}
@@ -317,24 +381,38 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
           <label htmlFor="mf" className="sr-only">Search models</label>
           <input id="mf" type="search" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={h.search}
             className="mt-6 w-full rounded-2xl border-2 border-forest/20 bg-white px-4 py-3 text-lg outline-none focus:border-forest" />
-          {!models && <div className="mt-6 space-y-2" aria-label="Loading phones">{[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-2xl bg-mist" />)}</div>}
+          {!models && <div className="mt-6 space-y-2" aria-label={`Loading ${tablet ? "tablets" : "phones"}`}>{[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-2xl bg-mist" />)}</div>}
           {models && models.length === 0 && (
             <p className="mt-6 rounded-2xl bg-lemon p-5 text-ink/80">We&rsquo;re updating our prices right now. Check back shortly, or <Link href="/contact" className="font-bold underline">ask for a human quote</Link>.</p>
           )}
           <div className="mt-4 space-y-5">
             {grouped.map(([gen, list]) => (
               <div key={gen}>
-                <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-stone">{gen === "SE" ? "iPhone SE" : `${h.noun} ${gen} family`}</h2>
+                <h2 className="mb-2 text-sm font-bold uppercase tracking-wide text-stone">{tablet ? gen : gen === "SE" ? "iPhone SE" : `${h.noun} ${gen} family`}</h2>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {list.map((m) => (
-                    <Option key={m.slug} title={m.name} selected={a.modelSlug === m.slug}
-                      onClick={() => nextStep({ modelSlug: m.slug, storageGb: undefined, color: undefined })} />
+                    <Option key={m.slug} title={m.family ?? m.name} selected={tablet ? a.family === m.family : a.modelSlug === m.slug} onClick={() => pickModel(m)} />
                   ))}
                 </div>
               </div>
             ))}
           </div>
-          <p className="mt-6 text-sm text-ink/70">Don&rsquo;t see yours? <Link href={`/contact?topic=other-${a.manufacturer === "samsung" ? "galaxy" : "iphone"}`} className="font-bold text-forest underline">Get a human quote</Link> — we&rsquo;d rather price it by hand than guess.</p>
+          <p className="mt-6 text-sm text-ink/70">Don&rsquo;t see yours? <Link href={`/contact?topic=other-${tablet ? (a.manufacturer === "samsung" ? "galaxy-tab" : "ipad") : a.manufacturer === "samsung" ? "galaxy" : "iphone"}`} className="font-bold text-forest underline">Get a human quote</Link> — we&rsquo;d rather price it by hand than guess.</p>
+        </section>
+      )}
+
+      {step === "connectivity" && (
+        <section>
+          <Heading focusKey={step} sub={`${a.family ?? ""}. A cellular one has a SIM tray or eSIM, and shows “Cellular Data” in Settings.`}>
+            Wi-Fi only, or {a.manufacturer === "samsung" ? "Wi-Fi + 5G" : "Wi-Fi + Cellular"}?
+          </Heading>
+          <div className="mt-6 grid gap-3">
+            {options.map((m) => (
+              <Option key={m.slug} selected={a.modelSlug === m.slug} onClick={() => nextStep({ modelSlug: m.slug, storageGb: undefined, color: undefined })}
+                title={m.connectivity === "CELLULAR" ? (m.manufacturer === "samsung" ? "Wi-Fi + 5G" : "Wi-Fi + Cellular") : "Wi-Fi only"}
+                sub={m.connectivity === "CELLULAR" ? "Works on a carrier's network" : "No SIM, no cellular service"} />
+            ))}
+          </div>
         </section>
       )}
 
@@ -378,7 +456,7 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
 
       {step === "financing" && (
         <section>
-          <Heading focusKey={step} sub="We can still quote it — this only affects when we can complete the purchase.">Is the phone paid off?</Heading>
+          <Heading focusKey={step} sub="We can still quote it — this only affects when we can complete the purchase.">Is the {h.thing} paid off?</Heading>
           <div className="mt-6 grid gap-3">
             <Option title="Yes, it's paid off" selected={a.financing === "PAID_OFF"} onClick={() => nextStep({ financing: "PAID_OFF" })} />
             <Option title="Still paying it off" selected={a.financing === "FINANCED"} onClick={() => nextStep({ financing: "FINANCED" })} />
@@ -403,7 +481,7 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
           <div className="mt-6 grid gap-3">
             <button type="button" onClick={() => nextStep({ condition: "EXCEPT" })} aria-pressed={a.condition === "EXCEPT"}
               className={`tap w-full rounded-2xl border-2 px-5 py-5 text-left ${a.condition === "EXCEPT" ? "border-forest bg-lime" : "border-forest bg-lemon"}`}>
-              <span className="block text-lg font-extrabold text-forest">My phone is in great shape… except for one little thing.</span>
+              <span className="block text-lg font-extrabold text-forest">My {h.thing} is in great shape… except for one little thing.</span>
               <span className="mt-1 block text-sm text-ink/75">Cracked glass, a bad port, a dinged corner — tell us exactly what&rsquo;s up.</span>
             </button>
             {CONDITIONS.map(([v, t, s]) => <Option key={v} title={t} sub={s} selected={a.condition === v} onClick={() => nextStep({ condition: v, defects: [] })} />)}
@@ -506,8 +584,8 @@ export function Wizard({ initialModel, initialStorage }: { initialModel?: string
           <Heading focusKey={step} sub="Tap back to change anything. Your answers are saved.">Ready for your offer?</Heading>
           <dl className="mt-6 divide-y divide-forest/10 rounded-2xl border border-forest/10 bg-white">
             {[
-              ["Phone", model ? `${model.name} · ${a.storageGb ? gbLabel(a.storageGb) : ""} · ${a.color ?? ""}` : "—"],
-              ["Carrier", CARRIERS.find(([v]) => v === a.originalCarrier)?.[1] ?? "—"],
+              [tablet ? "Tablet" : "Phone", model ? `${model.name} · ${a.storageGb ? gbLabel(a.storageGb) : ""} · ${a.color ?? ""}` : "—"],
+              ["Carrier", model?.connectivity === "WIFI" ? "Wi-Fi only" : CARRIERS.find(([v]) => v === a.originalCarrier)?.[1] ?? "—"],
               ["Battery", BATTERY.find(([v]) => v === a.battery)?.[1] ?? "—"],
               ["Condition", a.condition === "EXCEPT"
                 ? `${CONDITIONS.find(([v]) => v === (a.restCondition ?? "GREAT"))?.[1]}, except: ${defects.filter((d) => d in UI_DEFECTS).map((d) => UI_DEFECTS[d as UiDefect].label.toLowerCase()).join(", ")}`
