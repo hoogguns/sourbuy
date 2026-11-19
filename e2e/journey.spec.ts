@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { dismissConsent, expectNoHorizontalScroll, press, randomImei, walkWizard } from "./helpers";
+import { expectNoHorizontalScroll, press, randomImei, walkWizard } from "./helpers";
 
 test("quote → accept → tracking, start to finish", async ({ page }) => {
   await walkWizard(page, { condition: "Great" });
@@ -25,7 +25,6 @@ test("quote → accept → tracking, start to finish", async ({ page }) => {
 
   await page.getByRole("link", { name: "Accept this offer" }).click();
   await expect(page.getByRole("heading", { name: /make it official/ })).toBeVisible();
-  await dismissConsent(page);
   await page.locator('input[name="name"]').fill("Test Customer");
   await page.locator('input[name="email"]').fill(`e2e+${Date.now()}@example.com`);
   await page.locator('input[name="imei"]').fill(randomImei());
@@ -94,5 +93,4 @@ test("screen problems without a crack need a description before continuing", asy
   await expect(page.getByRole("button", { name: "Continue" })).toBeDisabled();
   await press(page.getByRole("button", { name: "Lines across the screen" }));
   await expect(page.getByRole("button", { name: "Continue" })).toBeEnabled();
-  await dismissConsent(page);
 });

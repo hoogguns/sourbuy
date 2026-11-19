@@ -130,7 +130,18 @@ const BASE_PAGES: ContentPageDef[] = [
       { h: "What we collect to give you a quote", p: ["The device details and condition you choose, and your ZIP code to check same-day eligibility. We don't need your name, email, phone number, or IMEI to show a price."] },
       { h: "What we collect when you ask us to contact you", p: ["If you request a reply, challenge an offer, or sell a phone, we collect the contact details needed for that purpose and tell you why when we ask. When you sell, that includes where to send your payment (a PayPal, Venmo or Zelle handle — never bank or card numbers)."] },
       { h: "Photos", p: ["Photos you add are re-saved without their metadata (including location), stored privately, viewable only by us, and deleted after 90 days unless they're part of a completed purchase record."] },
-      { h: "Cookies", p: ["We use one essential cookie to save your quote progress for up to 7 days. Optional analytics will only run if you agree, and you can change your mind at any time."] },
+      {
+        h: "Site usage stats and live chat",
+        p: [
+          "When you browse sourbuy.com, we record which of our pages you visit, how far you get through the quote steps, the website that sent you here, any campaign tags in the link (like utm_source), and your general device type and browser (for example \"mobile, Safari\"). We use this to see what's working, fix what isn't, and let a real person at Sour Buy say hi while you're on the site.",
+          "We don't record what you type into forms, your exact location, your IMEI, or anything that names you, and we don't keep your IP address with these records. You're known only by a random code stored in a cookie.",
+          "This information is used only by Sour Buy. It's stored for us by the companies that host the site, and we don't sell it, share it with advertisers, or send it to outside tracking services such as Google Analytics or social media pixels.",
+          "Messages that pop up while you're browsing are typed by a real person at Sour Buy, never sent automatically. If you reply, we keep the conversation with your usage record.",
+          "Usage records, and any chat that goes with them, are deleted 180 days after your first visit.",
+        ],
+      },
+      { h: "Turning it off", p: ["Use Privacy choices at the bottom of any page to turn off usage stats, live messages, or both. Turning both off deletes your usage record right away. It doesn't change your offer or anything else about using the site."] },
+      { h: "Cookies", p: ["We use a few small cookies: one saves your quote progress for up to 7 days, one holds the random code for usage stats and live chat for up to 180 days, one remembers your privacy choices if you change them, and, if you sign in, one keeps you signed in."] },
       { h: "Email", p: ["We send emails only about your own quote, order or challenge. Our email log records that a message was sent, not what it said."] },
       { h: "Retention", p: ["Unfinished quote drafts expire after 7 days. Contact details for inquiries that don't become a sale are deleted after 90 days. Records of completed purchases are kept as long as payment, fraud-prevention, tax, and legal obligations require."] },
       { h: "Your choices", p: ["You can ask to see, correct, or delete your information through the contact page. Some transaction records can't be deleted immediately when the law requires us to keep them."] },
@@ -148,6 +159,7 @@ const BASE_PAGES: ContentPageDef[] = [
       { h: "Inspection differences", p: ["If inspection finds a different condition, we'll present a revised offer with the reason. You can accept it or ask for the device back."] },
       { h: "Payment", p: ["Payment is sent after inspection and is complete only when the payment has actually gone through."] },
       { h: "Price challenges", p: ["We review competing offers in good faith but don't guarantee to match or beat every offer."] },
+      { h: "Privacy", p: ["Our Privacy Policy explains what we collect and why, including the site usage stats we record while you browse and how to turn them off. We don't sell your information."] },
       {
         h: "Our prices are for you, not for harvesting",
         p: [
