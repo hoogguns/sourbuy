@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { expectNoHorizontalScroll } from "./helpers";
+import { dismissConsent, expectNoHorizontalScroll } from "./helpers";
 
 /** Scroll so the middle of the nth story beat sits on the line the page watches (58–60% down the screen). */
 async function centerBeat(page: Page, n: number) {
@@ -99,6 +99,7 @@ test("guides strip: one guide at a time, moves on by itself, and pause and arrow
   test.skip(info.project.name !== "390" && info.project.name !== "320", "runs on the smallest and a typical phone");
   await answerGuides(page);
   await page.goto("/");
+  await dismissConsent(page); // on a 320px phone the consent sheet covers the strip's buttons
   const strip = page.locator("#guides");
   await strip.scrollIntoViewIfNeeded();
   // Hovering holds it still (on purpose), so it can't move on while we check the first guide.
