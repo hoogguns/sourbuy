@@ -14,6 +14,8 @@ const NAV: [string, string][] = [
   ["/admin/orders", "Orders"],
   ["/admin/photos", "Photos"],
   ["/admin/inventory", "Inventory"],
+  ["/admin/shipping", "Shipping"],
+  ["/admin/payouts", "Payouts"],
   ["/admin/pricing", "Buyback pricing"],
   ["/admin/pricing/spot-check", "Spot-check"],
   ["/admin/market", "Market values"],

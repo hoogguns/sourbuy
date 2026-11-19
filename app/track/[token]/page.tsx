@@ -8,6 +8,7 @@ import { photosEnabled } from "@/lib/photos";
 import { CopyLink } from "@/components/CopyLink";
 import { PhotoUpload } from "@/components/PhotoUpload";
 import { prepSteps } from "@/lib/accept-copy";
+import { uspsTrackingUrl } from "@/lib/shipping/core";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Track your order", robots: { index: false, follow: false } };
@@ -31,6 +32,13 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
   const status = t.status === "PAID" && t.payout !== "CONFIRMED" ? "PAYOUT_PROCESSING" : t.status;
   const order = BUYBACK_STATUSES.findIndex(([s]) => s === status);
   const mailIn = t.method === "MAIL_IN";
+  // The prepaid USPS label, if one's been made (migration 0009). Pay-on-use: free for the customer, and for us unless it's used.
+  const [label] = mailIn
+    ? await db()<{ tracking_number: string; label_url: string; status: string; test_mode: boolean }[]>`
+        select tracking_number, label_url, status, test_mode from app.shipping_labels
+        where transaction_id = ${t.id} and status not in ('CANCELLED', 'REFUND_REQUESTED', 'REFUNDED') order by created_at desc limit 1`
+    : [];
+  const toPrint = label && ["CREATED", "PRE_TRANSIT"].includes(label.status) && OPEN.has(t.status);
 
   return (
     <div className="mx-auto max-w-xl px-4 py-10">
@@ -41,13 +49,32 @@ export default async function TrackPage({ params, searchParams }: { params: Prom
         <p className="mt-2 rounded-xl bg-lemon p-3 text-sm">After inspection the offer changed from {usd(t.agreed_offer_cents)} to {usd(t.final_offer_cents)}. We&rsquo;ll walk you through why before anything is final.</p>
       )}
 
+      {toPrint && (
+        <section aria-labelledby="label-h" className="mt-6 rounded-[var(--radius-card)] border-2 border-forest bg-white p-5">
+          <h2 id="label-h" className="text-xl font-extrabold text-forest">Your prepaid USPS label</h2>
+          <p className="mt-1 text-ink/80">Print it, tape it to a small padded box, and drop it at any post office or hand it to your mail carrier. It&rsquo;s free for you.</p>
+          {label.test_mode && <p className="mt-2 rounded-xl bg-lemon p-2 text-sm font-semibold">Test label — USPS won&rsquo;t accept this one.</p>}
+          <a href={label.label_url} target="_blank" rel="noopener noreferrer" className="tap mt-4 flex w-full items-center justify-center rounded-full bg-forest px-6 py-3 text-lg font-extrabold text-lime">
+            Print my USPS label
+          </a>
+          <p className="mt-3 break-all text-sm text-stone">Tracking: <a className="font-mono underline" href={uspsTrackingUrl(label.tracking_number)} target="_blank" rel="noopener noreferrer">{label.tracking_number}</a></p>
+        </section>
+      )}
+      {label && !toPrint && (
+        <p className="mt-4 break-all text-sm text-stone">USPS tracking: <a className="font-mono underline" href={uspsTrackingUrl(label.tracking_number)} target="_blank" rel="noopener noreferrer">{label.tracking_number}</a></p>
+      )}
+
       {sp.welcome && (
         <section aria-labelledby="next" className="mt-6 rounded-[var(--radius-card)] border-2 border-forest bg-lime/50 p-5">
           <h2 id="next" className="text-xl font-extrabold text-forest">Done. Here&rsquo;s what happens next.</h2>
           <ol className="mt-3 list-decimal space-y-2 pl-5 text-ink/90">
             {mailIn ? (
               <>
-                <li>We email you a prepaid shipping label. <strong>Please don&rsquo;t ship until it arrives.</strong></li>
+                {label ? (
+                  <li>Print your prepaid USPS label above{sp.emailed ? " (it's in your email too)" : ""}.</li>
+                ) : (
+                  <li>We email you a prepaid shipping label. <strong>Please don&rsquo;t ship until it arrives.</strong></li>
+                )}
                 <li>Before you pack it: {prepSteps(t.model)}. Take out the SIM.</li>
                 <li>Pack it snugly — a small box with padding beats an envelope.</li>
                 <li>We inspect it, confirm the price, and pay you. This page updates at every step.</li>

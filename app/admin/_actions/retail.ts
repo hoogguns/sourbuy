@@ -7,6 +7,7 @@ import { newReference } from "@/lib/security";
 import { parseUsdToCents } from "@/lib/csv";
 import { buildPreview, changedRows, type ImportKind, type ImportLookups, type PreviewRow } from "@/lib/admin/import";
 import { imeiHash, isValidImei } from "@/lib/imei";
+import { MARKET_SOURCES } from "@/lib/retail/pricing";
 
 function back(path: string, kind: "ok" | "err", msg: string): never {
   redirect(`${path}${path.includes("?") ? "&" : "?"}${kind}=${encodeURIComponent(msg)}`);
@@ -45,7 +46,11 @@ export async function setRetailPrice(form: FormData) {
   back(ret, "ok", cents === null ? "Price removed — that phone is hidden from the store." : "Price saved.");
 }
 
-/** Re-derive list prices from the newest Swappa sale price, rounded to the nearest $X9. */
+/**
+ * Re-derive list prices from the newest Swappa sale price, rounded to the nearest $X9.
+ * Prices that came from market data (including the ones made automatically when a bought phone was stocked)
+ * are refreshed; hand-set and spreadsheet prices are only touched with "include hand-set prices".
+ */
 export async function regenerateRetail(form: FormData) {
   const v = await requireAdmin();
   const overwrite = str(form, "overwrite") === "on";
@@ -59,15 +64,17 @@ export async function regenerateRetail(form: FormData) {
     for (const l of latest) {
       const [cur] = await tx<{ id: string; price_cents: number; source: string }[]>`
         select id, price_cents, source from app.retail_prices where model_id = ${l.model_id} and storage_id = ${l.storage_id} and condition is null for update`;
-      if (cur && cur.source !== "SWAPPA_X9" && !overwrite) continue;
+      if (cur && !MARKET_SOURCES.includes(cur.source) && !overwrite) continue;
       const [{ p }] = await tx<{ p: number }[]>`select app.round_to_x9(${l.amount_cents}) p`;
-      if (cur?.price_cents === p) continue;
+      if (cur?.price_cents === p && cur.source === "SWAPPA_X9") continue;
       const [row] = cur
         ? await tx<{ id: string }[]>`update app.retail_prices set price_cents = ${p}, market_ref_cents = ${l.amount_cents}, source = 'SWAPPA_X9', updated_by = ${actorOf(v)}, updated_at = now() where id = ${cur.id} returning id`
         : await tx<{ id: string }[]>`insert into app.retail_prices (model_id, storage_id, condition, price_cents, market_ref_cents, source, updated_by)
             values (${l.model_id}, ${l.storage_id}, null, ${p}, ${l.amount_cents}, 'SWAPPA_X9', ${actorOf(v)}) returning id`;
-      await tx`insert into app.retail_price_history (retail_price_id, old_cents, new_cents, source, changed_by) values (${row.id}, ${cur?.price_cents ?? null}, ${p}, 'SWAPPA_X9', ${actorOf(v)})`;
-      changed++;
+      if (cur?.price_cents !== p) {
+        await tx`insert into app.retail_price_history (retail_price_id, old_cents, new_cents, source, changed_by) values (${row.id}, ${cur?.price_cents ?? null}, ${p}, 'SWAPPA_X9', ${actorOf(v)})`;
+        changed++;
+      }
     }
     await audit(tx, actorOf(v), "RETAIL_REGENERATED", "retail_prices", null, null, { changed, overwrite });
     return changed;

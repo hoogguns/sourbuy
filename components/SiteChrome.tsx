@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Logo } from "./Logo";
 import { AccountMenu } from "./AccountMenu";
+import { GuideCredits } from "./GuideCredits";
 
 export function SiteHeader() {
   return (
@@ -49,12 +50,12 @@ export function SiteFooter() {
   return (
     <footer className="mt-24 bg-forest text-cream">
       <div className="mx-auto max-w-6xl px-4 py-12">
-        <div className="flex flex-col gap-8 md:flex-row md:justify-between">
-          <div className="max-w-sm">
+        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-8">
+          <div className="min-w-0 max-w-sm flex-1 basis-40">
             <Logo tone="light" />
             <p className="mt-3 text-sm text-cream/80">Your phone might be sour. Our offer shouldn&rsquo;t be.</p>
           </div>
-          <nav aria-label="Footer" className="grid grid-cols-2 gap-x-8 gap-y-1 sm:grid-cols-3">
+          <nav aria-label="Footer" className="order-3 grid w-full grid-cols-2 gap-x-8 gap-y-1 sm:grid-cols-3 md:order-2 md:w-auto">
             {FOOTER_LINKS.map(([label, href]) => (
               <Link key={href} href={href} className={linkClass}>
                 {label}
@@ -62,6 +63,9 @@ export function SiteFooter() {
             ))}
             <a href={GUIDES_HREF} className={linkClass}>Guides</a>
           </nav>
+          <div className="order-2 md:order-3">
+            <GuideCredits variant="footer" />
+          </div>
         </div>
         <div className="mt-10 border-t border-cream/15 pt-6 text-sm text-cream/75">
           <p>Hand-made in the United States of America by BRANDONPETERSON</p>
