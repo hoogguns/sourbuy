@@ -37,7 +37,7 @@ export default async function ShippingPage({ searchParams }: { searchParams: Pro
           <li>Shippo: <strong>{mode === "live" ? "connected (live — real labels)" : mode === "test" ? "connected (test — labels USPS won't accept)" : "not connected"}</strong>
             {!mode && <span className="block text-sm text-stone">Put SHIPPO_API_TOKEN in ~/sourbuy/.env.production on the server, then redeploy. Start with the shippo_test_ token.</span>}
           </li>
-          <li>Address phones are mailed to: <strong>{setup.receiving ? `${setup.receiving.city}, ${setup.receiving.state}` : "not set"}</strong></li>
+          <li>Address phones are mailed to: <strong>{setup.receiving ? `${setup.receiving.city}, ${setup.receiving.state}` : setup.needsEmail ? "needs an email (below)" : "not set"}</strong></li>
           <li>Labels made automatically when a customer accepts mail-in: <strong>{ready && setup.autoLabels ? "yes" : setup.autoLabels ? "not yet (needs both of the above)" : "off"}</strong></li>
           <li>Used in the last 30 days: <strong>{used.used}</strong> label{used.used === 1 ? "" : "s"}, {usd(used.spent ?? 0)}</li>
         </ul>
@@ -66,6 +66,7 @@ export default async function ShippingPage({ searchParams }: { searchParams: Pro
               <Field label="ZIP"><input name="zip" defaultValue={saved?.zip ?? ""} inputMode="numeric" className={inputCls} /></Field>
             </div>
             <Field label="Phone (optional; USPS may print it)"><input name="phone" defaultValue={saved?.phone ?? ""} inputMode="tel" className={inputCls} /></Field>
+            <Field label="Email for the label (blank uses your alert email)"><input name="email" type="email" defaultValue={saved?.email ?? ""} inputMode="email" autoComplete="off" className={inputCls} /></Field>
           </div>
           <p className="mt-6 font-semibold">The box (inches, pounds)</p>
           <div className="mt-2 grid grid-cols-2 gap-3 sm:grid-cols-4">

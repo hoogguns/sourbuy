@@ -7,7 +7,7 @@ import { sendEmail } from "../email";
 import { statusChanged } from "../email-templates";
 import { buybackLabel } from "../admin/statuses";
 import {
-  DEFAULT_PARCEL, LIVE_LABEL_STATUSES, TRACKING_NOTE, isCompleteAddress, labelStatusAdvances, nextBuybackStatus,
+  DEFAULT_PARCEL, LIVE_LABEL_STATUSES, TRACKING_NOTE, isCompleteAddress, labelStatusAdvances, nextBuybackStatus, withLabelEmail,
   type Parcel, type ShipAddress, type TrackingStatus,
 } from "./core";
 import { ShippingError, buyReturnLabel, requestRefund, shippoConfigured, shippoMode, trackingStatus } from "./shippo";
@@ -20,12 +20,15 @@ export interface LabelRow {
 }
 
 export async function shippingSetup() {
-  const [receiving, parcel, auto] = await Promise.all([
+  const [receiving, parcel, auto, adminEmail] = await Promise.all([
     getSetting<Partial<ShipAddress> | null>("receiving_address", null),
     getSetting<Parcel>("shipping_parcel", DEFAULT_PARCEL),
     getSetting<boolean>("auto_labels", true),
+    getSetting<string>("admin_email", ""),
   ]);
-  return { receiving: isCompleteAddress(receiving) ? receiving : null, parcel: { ...DEFAULT_PARCEL, ...parcel }, autoLabels: auto !== false };
+  const complete = isCompleteAddress(receiving) ? receiving : null;
+  const ready = complete ? withLabelEmail(complete, adminEmail) : null;
+  return { receiving: ready, needsEmail: !!complete && !ready, parcel: { ...DEFAULT_PARCEL, ...parcel }, autoLabels: auto !== false };
 }
 
 /** Labels are made automatically only when everything they need is in place. */
@@ -44,7 +47,9 @@ const OPEN_FOR_LABEL = ["QUOTE_ACCEPTED", "AWAITING_SHIPMENT", "ACTION_REQUIRED"
 export async function createBuybackLabel(transactionId: string, actor: string): Promise<{ label: LabelRow; txnRef: string; email: string | null }> {
   const setup = await shippingSetup();
   if (!shippoConfigured()) throw new ShippingError("Shipping isn't connected yet (no Shippo API token on the server).");
-  if (!setup.receiving) throw new ShippingError("Add the address phones get mailed to on Admin → Shipping first.");
+  if (!setup.receiving) throw new ShippingError(setup.needsEmail
+    ? "Add an email for the label on Admin → Shipping first. Shippo won't make a label without one."
+    : "Add the address phones get mailed to on Admin → Shipping first.");
   return transaction(async (tx) => {
     const [t] = await tx<{ id: string; txn_ref: string; method: string; status: string; ship_from: Partial<ShipAddress> | null; name: string | null; email: string | null; phone: string | null }[]>`
       select t.id, t.txn_ref, t.method, t.status, t.ship_from, c.name, c.email, c.phone

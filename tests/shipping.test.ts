@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  isCompleteAddress, isTrackingNumber, labelStatusAdvances, nextBuybackStatus, pickRate, toShippoAddress, tokensMatch, webhookToken, type Rate,
+  isCompleteAddress, isTrackingNumber, labelStatusAdvances, nextBuybackStatus, pickRate, toShippoAddress, tokensMatch, webhookToken, withLabelEmail, type Rate,
 } from "../lib/shipping/core";
 import { acceptSchema, shipAddressSchema } from "../lib/validation";
 import { orderAccepted } from "../lib/email-templates";
@@ -27,6 +27,17 @@ test("addresses: complete US addresses only, and Shippo gets them as domestic", 
   assert.ok(!isCompleteAddress({ ...a, name: " " }));
   assert.ok(!isCompleteAddress(null));
   assert.deepEqual(toShippoAddress({ ...a, street2: "" }), { ...a, company: undefined, street2: undefined, country: "US", phone: undefined, email: undefined });
+});
+
+test("our side of a label always carries an email: our own, or else the alert email", () => {
+  const us = { name: "Sour Buy", street1: "1 Main St", city: "Tooele", state: "UT", zip: "84074", phone: "8015550100" };
+  assert.equal(withLabelEmail({ ...us, email: " ship@sourbuy.com " }, "alerts@sourbuy.com")?.email, "ship@sourbuy.com");
+  assert.equal(withLabelEmail(us, "alerts@sourbuy.com")?.email, "alerts@sourbuy.com", "falls back to admin_email");
+  assert.equal(withLabelEmail({ ...us, email: "not an email" }, "alerts@sourbuy.com")?.email, "alerts@sourbuy.com");
+  assert.equal(withLabelEmail({ ...us, email: "" }, "a@b.co")?.phone, "8015550100", "keeps the rest of the address");
+  assert.equal(withLabelEmail(us, ""), null);
+  assert.equal(withLabelEmail(us, null), null);
+  assert.equal(withLabelEmail(us, 42), null);
 });
 
 test("the webhook token comes from the API token, and is checked in constant time", () => {

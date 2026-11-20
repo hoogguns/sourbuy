@@ -38,6 +38,19 @@ export function isCompleteAddress(a: Partial<ShipAddress> | null | undefined): a
   return !!a && !!a.name?.trim() && !!a.street1?.trim() && !!a.city?.trim() && (US_STATES as readonly string[]).includes(a.state ?? "") && /^\d{5}(-\d{4})?$/.test(a.zip ?? "");
 }
 
+const EMAIL = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
+
+/**
+ * Shippo won't issue a label unless our side of it carries an email. Use the one saved with the receiving
+ * address, or else the owner-alert email (admin_email). Null when neither is a real address.
+ */
+export function withLabelEmail(us: ShipAddress, fallback: unknown): ShipAddress | null {
+  const own = us.email?.trim() ?? "";
+  if (EMAIL.test(own)) return { ...us, email: own };
+  const alt = typeof fallback === "string" ? fallback.trim() : "";
+  return EMAIL.test(alt) ? { ...us, email: alt } : null;
+}
+
 export interface Rate { object_id: string; amount: string; currency: string; provider: string; servicelevel?: { token?: string; name?: string } }
 
 /** The cheapest USPS rate (in practice USPS Ground Advantage for a 1 lb box). Never anything but USD USPS. */

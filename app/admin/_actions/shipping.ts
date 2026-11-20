@@ -31,6 +31,8 @@ export async function saveShippingSettings(form: FormData) {
   if (!a.success) back(ret, "err", a.error.issues[0]?.message ?? "Check the address.");
   const phone = str(form, "phone");
   if (phone && !/^[0-9+()\-.\s]{7,20}$/.test(phone)) back(ret, "err", "That phone number doesn't look right.");
+  const email = str(form, "email").slice(0, 120);
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) back(ret, "err", "That email doesn't look right.");
   const num = (k: string, min: number, max: number) => {
     const n = Number(str(form, k));
     if (!Number.isFinite(n) || n < min || n > max) back(ret, "err", `Box ${k} must be between ${min} and ${max}.`);
@@ -39,7 +41,7 @@ export async function saveShippingSettings(form: FormData) {
   const parcel = { length: num("length", 1, 30), width: num("width", 1, 30), height: num("height", 0.5, 30), weight: num("weight", 0.1, 10) };
   const actor = actorOf(v);
   await saveSettingRow(actor, "receiving_address", {
-    name, company: str(form, "company").slice(0, 80) || undefined, ...a.data, street2: a.data.street2 || undefined, phone: phone || undefined,
+    name, company: str(form, "company").slice(0, 80) || undefined, ...a.data, street2: a.data.street2 || undefined, phone: phone || undefined, email: email || undefined,
   });
   await saveSettingRow(actor, "shipping_parcel", parcel);
   await saveSettingRow(actor, "auto_labels", form.get("auto") === "on");

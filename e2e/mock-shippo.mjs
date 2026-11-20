@@ -50,6 +50,8 @@ createServer(async (req, res) => {
   }
   if (url.pathname === "/transactions/" && req.method === "POST") {
     const body = await readJson(req);
+    // Real Shippo refuses the label when our side of it (address_from) has no email.
+    if (!last?.body?.address_from?.email) return send(res, 201, { object_id: "txn_bad", status: "ERROR", messages: [{ text: 'Attribute "address_from.email" must not be empty' }] });
     if (body.rate !== "rate_ga") return send(res, 201, { object_id: "txn_bad", status: "ERROR", messages: [{ text: `unexpected rate ${body.rate}` }] });
     const tn = `9205${Array.from({ length: 18 }, () => randomInt(10)).join("")}`;
     tracks.set(tn, "PRE_TRANSIT");
