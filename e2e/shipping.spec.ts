@@ -12,7 +12,7 @@ import { E2E_SHIPPO_TOKEN, MOCK_SHIPPO_ORIGIN } from "./shippo-env";
  * "in transit" and then "device received" — which stocks the phone (migration 0008).
  */
 const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
-const RECEIVING = { name: "Sour Buy", street1: "100 Receiving Way", city: "Salt Lake City", state: "UT", zip: "84101" };
+const RECEIVING = { name: "Sour Buy", street1: "100 Receiving Way", city: "Salt Lake City", state: "UT", zip: "84101", email: "labels-e2e@example.com" };
 const HOOK = `/api/hooks/shippo?token=${webhookToken(E2E_SHIPPO_TOKEN)}`;
 const ip = () => `192.0.2.${Math.floor(Math.random() * 250) + 1}`;
 
@@ -70,10 +70,11 @@ test("mail-in: a pay-on-use USPS label is made on accept, and USPS scans move th
     expect(made, "label made straight away").toBe(true);
 
     // What we asked Shippo for: a *return* label (pay-on-use), outbound direction us → customer, with our token.
+    // Our side carries an email: real Shippo refuses the label without one (the fake does too).
     const sent = await (await request.get(`${MOCK_SHIPPO_ORIGIN}/__last`)).json();
     expect(sent.auth).toBe(`ShippoToken ${E2E_SHIPPO_TOKEN}`);
     expect(sent.body.extra).toEqual({ is_return: true });
-    expect(sent.body.address_from).toMatchObject({ city: "Salt Lake City", state: "UT", zip: "84101", country: "US" });
+    expect(sent.body.address_from).toMatchObject({ city: "Salt Lake City", state: "UT", zip: "84101", country: "US", email: RECEIVING.email });
     expect(sent.body.address_to).toMatchObject({ name: "Label Tester", street1: "742 Evergreen Ter", city: "Ogden", zip: "84401" });
     expect(sent.body.parcels[0]).toMatchObject({ length: 8, width: 6, height: 3, weight: 1, distance_unit: "in", mass_unit: "lb" });
 
