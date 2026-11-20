@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import postgres from "postgres";
-import { dismissConsent, expectNoHorizontalScroll, press } from "./helpers";
+import { expectNoHorizontalScroll, press } from "./helpers";
 
 /**
  * Tablets (migration 0012), end to end. No tablet is quotable until a market value for it is approved, so the test
@@ -10,7 +10,6 @@ test.describe.configure({ mode: "serial" });
 
 async function startTablet(page: Page) {
   await page.goto("/sell");
-  await dismissConsent(page);
   await page.getByLabel("ZIP code").fill("84401");
   await page.getByRole("button", { name: "Continue" }).click();
   await press(page.getByRole("button", { name: /^Tablet/ }));
