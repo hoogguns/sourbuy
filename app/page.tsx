@@ -3,6 +3,7 @@ import { CrackStory } from "@/components/CrackStory";
 import { GuidesStrip } from "@/components/GuidesStrip";
 import { HeroPhone } from "@/components/HeroPhone";
 import { ModelSearch } from "@/components/ModelSearch";
+import { RecentOffers } from "@/components/RecentOffers";
 import { ScrollFX } from "@/components/ScrollFX";
 
 const steps = [
@@ -152,6 +153,9 @@ export default function Home() {
           ))}
         </ul>
       </section>
+
+      {/* FRESH OFFERS: real customers' latest instant quotes, rolling up like receipts (hidden until there are a few) */}
+      <RecentOffers />
 
       {/* SELLING TECH GUIDES: the latest posts from the blog, one at a time */}
       <div data-reveal>

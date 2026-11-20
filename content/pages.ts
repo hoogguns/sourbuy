@@ -140,6 +140,7 @@ const BASE_PAGES: ContentPageDef[] = [
           "Usage records, and any chat that goes with them, are deleted 180 days after your first visit.",
         ],
       },
+      { h: "Fresh offers on our home page", p: ["When you get an instant quote, the phone's details and our offer may appear in the Fresh offers list on our home page: the model, storage, color, condition, battery health, carrier and lock status, any damage you told us about, and the mail-in offer, with a rough time such as \"3 hours ago\". It never shows anything about you: no ZIP code, contact details, quote number or link, whether the phone is paid off, or whether you sold it to us. Want yours taken off? Tell us through the contact page."] },
       { h: "Turning it off", p: ["Use Privacy choices at the bottom of any page to turn off usage stats, live messages, or both. Turning both off deletes your usage record right away. It doesn't change your offer or anything else about using the site."] },
       { h: "Cookies", p: ["We use a few small cookies: one saves your quote progress for up to 7 days, one holds the random code for usage stats and live chat for up to 180 days, one remembers your privacy choices if you change them, and, if you sign in, one keeps you signed in."] },
       { h: "Email", p: ["We send emails only about your own quote, order or challenge. Our email log records that a message was sent, not what it said."] },

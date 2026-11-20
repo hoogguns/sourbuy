@@ -8,6 +8,8 @@ import type { PricingResult } from "@/lib/pricing/types";
 import { Card, Field, Flash, PageTitle, Pill, SubmitButton, Table, Td, inputCls } from "@/components/admin/ui";
 import { PhotoGrid, type AdminPhoto } from "@/components/admin/PhotoGrid";
 import { createBuyback } from "../../_actions/ops";
+import { setQuoteInFeed } from "../../_actions/feed";
+import { FEED_DELAY_MINUTES } from "@/lib/recent-offers";
 import { displayDetail } from "@/lib/market-label";
 
 export default async function AdminQuotePage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ ok?: string; err?: string }> }) {
@@ -15,7 +17,7 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
   const { id } = await params;
   const sp = await searchParams;
   if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
-  const [q] = await db()<{ id: string; quote_number: string; status: string; inputs: Record<string, unknown>; snapshot: { result: PricingResult; calculatedAt: string }; standard_offer_cents: number | null; dropoff_offer_cents: number | null; courier_offer_cents: number | null; zip: string | null; created_at: Date; expires_at: Date; version: number | null }[]>`
+  const [q] = await db()<{ id: string; quote_number: string; status: string; inputs: Record<string, unknown>; snapshot: { result: PricingResult; calculatedAt: string }; standard_offer_cents: number | null; dropoff_offer_cents: number | null; courier_offer_cents: number | null; zip: string | null; created_at: Date; expires_at: Date; version: number | null; hide_from_feed: boolean }[]>`
     select q.*, rs.version from app.quotes q left join app.pricing_rule_sets rs on rs.id = q.rule_set_id where q.id = ${id}`;
   if (!q) notFound();
   const txns = await db()<{ txn_ref: string; status: string; method: string; agreed_offer_cents: number }[]>`select txn_ref, status, method, agreed_offer_cents from app.transactions where quote_id = ${id}`;
@@ -48,6 +50,18 @@ export default async function AdminQuotePage({ params, searchParams }: { params:
           <p className="mt-2 text-sm text-stone">Follow-ups: {answers.map(([k, v]) => `${k} ${v.toLowerCase()}`).join(" · ")}</p>
         )}
         <p className="mt-1 text-xs text-stone">Issued {q.created_at.toLocaleString("en-US", { timeZone: "America/Denver" })} · {expired ? "expired" : "valid until"} {q.expires_at.toLocaleDateString("en-US")}</p>
+      </Card>
+      <Card title="Fresh offers on the home page">
+        <form action={setQuoteInFeed} className="flex flex-wrap items-center justify-between gap-3">
+          <input type="hidden" name="id" value={q.id} />
+          <input type="hidden" name="hide" value={q.hide_from_feed ? "0" : "1"} />
+          <p className="max-w-xl text-sm text-stone">
+            {q.hide_from_feed
+              ? "Hidden: this quote never appears in the home page roll."
+              : `Can appear in the home page roll once it's ${FEED_DELAY_MINUTES} minutes old, if it has an instant offer: device details and the mail-in offer only, never the ZIP, contact details or whether they sold. Your own quotes are hidden automatically.`}
+          </p>
+          <SubmitButton>{q.hide_from_feed ? "Show it" : "Hide it"}</SubmitButton>
+        </form>
       </Card>
       <Card title={`Photos (${photos.length})`}>
         <PhotoGrid photos={photos} returnTo={`/admin/quotes/${q.id}`} />

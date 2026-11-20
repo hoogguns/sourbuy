@@ -1,0 +1,49 @@
+/* "Fresh offers" (components/RecentOffers.tsx): real instant quotes drifting up a dark well like receipts off a till. */
+.sbo-band { margin: 2rem 0; padding: 3.5rem 0; color: #fafaf5;
+  background: radial-gradient(120% 120% at 100% 0%, #1d4a3c 0%, #173b30 45%, #10291f 100%); }
+.sbo-inner { display: grid; gap: 2rem; align-items: center; }
+@media (min-width: 768px) { .sbo-inner { grid-template-columns: minmax(0, 1fr) 22rem; gap: 3rem; } }
+.sbo-kicker { margin: 0; color: #c6f36b; font-size: .75rem; font-weight: 800; letter-spacing: .2em; text-transform: uppercase; }
+.sbo-title { margin: .5rem 0 0; font-size: clamp(1.75rem, 4vw, 2.25rem); line-height: 1.1; font-weight: 800; letter-spacing: -.02em; }
+.sbo-text { margin: .75rem 0 0; max-width: 32rem; color: rgba(250,250,245,.8); line-height: 1.55; }
+.sbo-cta { display: inline-flex; align-items: center; margin-top: 1.25rem; padding: 0 1.5rem; border-radius: 999px; background: #c6f36b; color: #173b30; font-weight: 800; }
+
+.sbo-roll { position: relative; min-width: 0; padding: 10px 12px 6px; border-radius: 22px; background: #0c1f19;
+  box-shadow: inset 0 0 0 1px rgba(198,243,107,.08), 0 28px 50px -28px rgba(0,0,0,.65); }
+.sbo-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 32px; padding-left: 4px; }
+.sbo-label { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: 10px; font-weight: 800; letter-spacing: .18em; text-transform: uppercase; color: rgba(198,243,107,.85); }
+.sbo-label::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #c6f36b; box-shadow: 0 0 8px 1px rgba(198,243,107,.7); animation: sbo-blink 2.4s ease-in-out infinite; }
+@keyframes sbo-blink { 50% { opacity: .35; } }
+.sbo-pause { position: relative; min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: rgba(250,250,245,.65); font-size: 12px; font-weight: 700; cursor: pointer; }
+.sbo-pause::before { content: ""; position: absolute; inset: -6px; } /* 44px tap area */
+.sbo-pause:hover, .sbo-pause:focus-visible { color: #c6f36b; background: rgba(250,250,245,.07); outline: none; }
+
+.sbo-window { height: 26rem; overflow: hidden; margin: 0 -12px; padding: 0 16px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 6%, #000 92%, transparent 100%);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 6%, #000 92%, transparent 100%); }
+.sbo-window:focus-visible { outline: 2px solid #c6f36b; outline-offset: -2px; }
+.sbo-track { list-style: none; margin: 0; padding: 0; animation: sbo-roll var(--dur, 60s) linear infinite; will-change: transform; }
+@keyframes sbo-roll { from { transform: translateY(0); } to { transform: translateY(-50%); } }
+.sbo-roll:hover .sbo-track, .sbo-roll:focus-within .sbo-track, .sbo-roll[data-paused="true"] .sbo-track { animation-play-state: paused; }
+
+.sbo-card { padding: 10px 0; }
+.sbo-ticket { position: relative; padding: 14px 14px 12px; border-radius: 0 0 4px 4px; background: #fbfaf3; color: #1b1d1a;
+  box-shadow: 0 10px 18px -10px rgba(0,0,0,.75); }
+/* the torn top edge of a till receipt */
+.sbo-ticket::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 6px;
+  background: radial-gradient(circle at 5px 6px, #fbfaf3 4.5px, transparent 5px) repeat-x; background-size: 10px 6px; }
+.sbo-ago { margin: 0; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: #6b726c; }
+.sbo-model { margin: 4px 0 0; font-size: 1.05rem; line-height: 1.2; font-weight: 800; color: #173b30; overflow-wrap: anywhere; }
+.sbo-spec { margin: 2px 0 0; font-size: .85rem; color: #3b423d; }
+.sbo-tags { list-style: none; display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 0; padding: 0; }
+.sbo-tags li { padding: 3px 8px; border-radius: 999px; background: #eef3e2; color: #173b30; font-size: 11px; font-weight: 700; }
+.sbo-damage { margin: 8px 0 0; padding: 0 0 0 1.1em; color: #8a2f2f; font-size: .8rem; line-height: 1.4; }
+.sbo-offer { display: flex; align-items: baseline; gap: 6px; margin: 10px 0 0; padding-top: 8px; border-top: 1px dashed rgba(27,29,26,.25); color: #3b423d; font-size: .8rem; }
+.sbo-offer span { color: #173b30; font-size: 1.5rem; font-weight: 800; letter-spacing: -.01em; }
+
+@media (prefers-reduced-motion: reduce) {
+  .sbo-track, .sbo-label::before { animation: none; }
+  .sbo-window { overflow-y: auto; -webkit-mask-image: none; mask-image: none; }
+  .sbo-track [aria-hidden="true"] { display: none; }
+  .sbo-pause { display: none; }
+}
