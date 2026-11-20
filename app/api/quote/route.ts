@@ -36,6 +36,9 @@ export async function POST(req: Request) {
   const helper = checkHelperKey(helperKeyFrom(req.headers), helperSecret());
   // Revoking a key takes effect here straight away (this is where the prices are).
   const trustedHelper = !!helper && !isRevoked(await getSetting<HelperKeyRecord[]>("helper_keys", []), helper.id);
+  // Brandon's own quotes (signed-in admin, his devices, assistants he's given a key, tests on the box) never show in
+  // "Fresh offers" on the home page: that list is for real customers' quotes only.
+  const hideFromFeed = viewer.isAdmin || !!helper || isLoopback(ip);
   if (!viewer.isAdmin && !trustedHelper && ip !== "unknown" && !isLoopback(ip)) {
     for (const [bucket, limit, windowSeconds, message] of QUOTE_CAPS) {
       if (!(await rateLimit(bucket, req, limit, windowSeconds))) return json({ error: message }, 429, { "retry-after": String(untilWindowEnds(windowSeconds)) });
@@ -84,13 +87,13 @@ export async function POST(req: Request) {
   await transaction(async (tx) => {
     const [row] = await tx<{ id: string }[]>`
       insert into app.quotes (quote_number, access_token_hash, rule_set_id, model_id, sku_id, status, inputs, snapshot,
-        standard_offer_cents, dropoff_offer_cents, courier_offer_cents, zip, same_day_eligible, created_at, expires_at, user_id)
+        standard_offer_cents, dropoff_offer_cents, courier_offer_cents, zip, same_day_eligible, created_at, expires_at, user_id, hide_from_feed)
       values (${quoteNumber}, ${sha256(token)}, ${loaded.ruleSetId}, ${device.modelId}, ${device.skuId}, ${status},
         ${tx.json(inputs as never)}, ${tx.json(snapshot as never)},
         ${result.status === "OK" ? result.standardOfferCents : null},
         ${result.status === "OK" ? result.dropoffOfferCents : null},
         ${result.status === "OK" ? result.courierOfferCents : null},
-        ${eligibility.zip}, ${eligibility.sameDayEligible}, ${createdAt}, ${expiresAt}, ${viewer.userId})
+        ${eligibility.zip}, ${eligibility.sameDayEligible}, ${createdAt}, ${expiresAt}, ${viewer.userId}, ${hideFromFeed})
       returning id`;
     for (const code of defects) {
       await tx`insert into app.quote_defects (quote_id, defect_code, follow_ups) values (${row.id}, ${code}, ${tx.json((q.followUps ?? {}) as never)})`;
